@@ -1,0 +1,14 @@
+﻿venv/
+.venv/
+__pycache__/
+*.py[cod]
+.env
+*.sqlite3
+*.db
+dist/
+build/
+.DS_Store
+
+.preview-slides/
+*.inspect.ndjson
+phase5-originals.json

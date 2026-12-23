@@ -1,0 +1,14 @@
+const assert=require("node:assert/strict");
+const {stats,filter}=require("../web/metrics.js");
+const base={created_at:"2026-12-01T00:00:00",category:"Waste",suggested_priority:"Critical",immediate_danger:true};
+const rows=["Submitted","Verified","Assigned","In Progress","Resolved","Closed","Rejected"].map(status=>({...base,status}));
+Object.assign(rows[3],{started_at:"2026-12-01T01:00:00"});
+Object.assign(rows[4],{started_at:"2026-12-01T02:00:00",resolved_at:"2026-12-01T03:00:00"});
+Object.assign(rows[5],{created_at:"2026-12-02T23:59:00",approved_priority:"Low",category:"Other",resolved_at:"2026-12-03T00:59:00"});
+assert.deepEqual(stats(rows),{total:7,open:4,resolved:1,closed:1,danger:4,rate:33.3,response:90,resolution:120});
+assert.equal(stats([]).response,null);
+assert.equal(stats([rows[6]]).rate,null);
+assert.deepEqual(filter(rows,{category:"Other",status:"Closed",priority:"Low",from:"2026-12-02",to:"2026-12-02"}),[rows[5]]);
+for(const f of [{category:"Waste"},{priority:"Critical"},{to:"2026-12-01"}])assert.equal(filter(rows,f).length,6);
+assert.equal(filter(rows,{from:"2026-12-03"}).length,0);
+console.log("Metrics and filters OK");
