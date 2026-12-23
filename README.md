@@ -63,6 +63,10 @@ PostgreSQL checks completed for health/readiness, idempotency replay/conflict, c
 
 PWA/Service Worker HTTPS behavior was not claimed from the local HTTP Compose origin; HTTPS remains an external deployment requirement.
 
+### Render migration limitation
+
+Render documents database migrations as an optional pre-deploy command, but that command is available only on paid web/private/background services and is not available to Render Free web services. Phase 8C.2 therefore does not use Pre-Deploy Command: migrations are run locally from an explicitly isolated approved environment against the exact Neon target after owner approval and verification. No migration runs in application startup.
+
 ## Phase 8B provider planning
 
 Phase 8B is planning only. Official-source comparison and the adopted Render Free web application + Neon Free PostgreSQL primary pair are documented in `docs/phase8b/`. GitHub is the source-control/repository layer for the deployment workflow. Hugging Face Docker/Gradio is not a strict-$0 candidate from the reviewed official documentation, and Supabase/Render free databases have pause or expiry constraints.

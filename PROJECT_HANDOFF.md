@@ -397,6 +397,11 @@ Azure Monitor / Cost Management → usage and budget alerts
 - ملفات حساسة ظاهرة بالمسار وليست مخصصة للرفع: قواعد SQLite وأربع قواعد عرض/نسخ backups و.env.example placeholder وcompose credentials demo.
 - لم تُطبق migrations أو seed على قواعد المشروع أو العرض أو النسخ.
 
+### تصحيح Render لـPhase 8C.3
+- Render يؤكد أن Pre-Deploy Command متاح للـpaid web/private/background services وليس لـRender Free web services.
+- التنفيذ المعتمد مستقبليًا: تشغيل Alembic من بيئة مالك المشروع المعزولة باتجاه عنوان Neon المستهدف بعد موافقة مالك المشروع والتحقق منه، دون create_all أو migrations تلقائية عند startup.
+- لا تُطبق بيانات العرض الاصطناعية إلا عبر آلية منفصلة وموافقة على قاعدة/بيئة معزولة، دون SQLite أو backups.
+
 ### المتبقي للمراحل القادمة
 1. **النشر السحابي المؤجل (Docker, Alembic, Azure)**: تحديث `.dockerignore` و`Dockerfile`، إضافة `Alembic`، حل إبطال التوكن والـ Rate Limit المشترك على Ingress، ثم النشر على Azure وتقدير التكلفة لـ 100 و10,000 مستخدم وإكمال التقرير والعرض والفيديو.
 

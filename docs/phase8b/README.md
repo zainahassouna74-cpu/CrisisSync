@@ -110,7 +110,8 @@ No secrets in Git, image or public PWA cache.
 
 ### Migrations
 
-- Run Alembic 0000→0001→0002 against a fresh database in a separate migration job before app traffic.
+- Render Free web services do not support the paid-only Pre-Deploy Command. Run Alembic 0000→0001→0002 locally from an isolated, approved environment against the exact Neon target URL after owner approval and target verification. Do not run migrations automatically at application startup.
+- Alternatively, use an explicitly approved migration job mechanism outside the Free app service where available; this must not depend on a paid Render feature for this project.
 - Verify `alembic_version` and `idempotency_requests`.
 - Do not run migrations against protected project databases/backups.
 - For a future rollback, snapshot/export and test 0002→0001/0000 downgrade on a disposable copy only.

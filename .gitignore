@@ -12,3 +12,4 @@ build/
 .preview-slides/
 *.inspect.ndjson
 phase5-originals.json
+docs/phase*/**/*.png
