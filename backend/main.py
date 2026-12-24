@@ -109,6 +109,17 @@ class Report(BaseModel):
     escalation_risk: Level = 3
     immediate_danger: bool = False
 
+    @field_validator("access_code", mode="before")
+    @classmethod
+    def _strip_generated_code_copy_whitespace(cls, value):
+        # Neon demo codes are 32-character URL-safe tokens. Remove only outer
+        # copy/paste whitespace for that format; preserve provisioned secrets.
+        if isinstance(value, str):
+            candidate = value.strip()
+            if len(candidate) == 32 and re.fullmatch(r"[A-Za-z0-9_-]+", candidate):
+                return candidate
+        return value
+
     @field_validator("title", "description", mode="before")
     @classmethod
     def _strip_text(cls, v):

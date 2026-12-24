@@ -444,6 +444,15 @@ def test_password_and_access_code_preserve_whitespace(client):
     assert client.post("/api/incidents", json={"camp_id":3,"access_code":"code","title":"Test","description":"Test desc","category":"Other"}).status_code == 403
     assert client.post("/api/incidents", json={"camp_id":3,"access_code":" code ","title":"Test","description":"Test desc","category":"Other"}).status_code == 201
 
+
+def test_generated_camp_code_model_trims_only_outer_copy_whitespace():
+    from backend.main import Report
+    code = "A" * 32
+    assert Report(camp_id=1, access_code="  " + code + "\r\n", title="Test title",
+                  description="Synthetic test description", category="Other").access_code == code
+    assert Report(camp_id=1, access_code=" code ", title="Test title",
+                  description="Synthetic test description", category="Other").access_code == " code "
+
 def test_health_bearer_case_and_unknown_api_route(client):
     assert client.get("/api/health").json()["status"] == "ok"
     assert client.get("/api/nonexistent").status_code == 404

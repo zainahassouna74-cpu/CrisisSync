@@ -22,5 +22,9 @@ def test_submission_assets_surface_http_reasons_and_refresh_service_worker():
     assert "رمز المخيم غير صحيح" in script
     assert "تعارض في مفتاح منع التكرار" in script
     assert "تحقق من الحقول التالية" in script
-    assert "crisissync-pwa-v8" in worker
-    assert "/app.js?v=6" in page
+    assert "crisissync-pwa-v9" in worker
+    assert "/app.js?v=7" in page
+    assert 'name="access_code" type="password" dir="ltr"' in page
+    assert "report.data.access_code=String(report.data.access_code||\"\").trim()" in script
+    assert "const data=collectReportDraft()" in script
+    assert "انسخ الرمز وحده من السطر المنفصل" in script

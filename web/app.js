@@ -45,7 +45,7 @@ function loadDraft(report){
   tab("report");
   const form=$("report-form");
   form.elements.camp_id.value=report.data.camp_id;
-  form.elements.access_code.value=report.data.access_code;
+  form.elements.access_code.value=String(report.data.access_code||"").trim();
   form.elements.title.value=report.data.title;
   form.elements.description.value=report.data.description;
   form.querySelector('[name=category][value="'+report.data.category+'"]').checked=true;
@@ -69,6 +69,7 @@ async function saveDraft(data,status="draft"){
 function collectReportDraft(){
   const form=$("report-form");
   const data=Object.fromEntries(new FormData(form));
+  data.access_code=String(data.access_code||"").trim();
   data.immediate_danger=form.elements.immediate_danger.checked;
   return data;
 }
@@ -116,6 +117,12 @@ async function submissionFailure(response){
 
 async function sendPending(report){
   if(!navigator.onLine)return;
+  report.data.access_code=String(report.data.access_code||"").trim();
+  if(/access code\s*:/i.test(report.data.access_code)){
+    report.status="failed";
+    report.error="انسخ الرمز وحده من السطر المنفصل، دون اسم المخيم أو عبارة access code:.";
+    await CrisisSyncOffline.put(report);await renderPending();return;
+  }
   report.status="sending";report.attempts=(report.attempts||0)+1;await CrisisSyncOffline.put(report);
   await renderPending();
   try{
@@ -305,7 +312,8 @@ $("copy").onclick=async()=>{
   try{await navigator.clipboard.writeText($("reference").textContent);message("تم نسخ الرقم.");}
   catch{tracking.value=$("reference").textContent;tracking.select();message("انسخ الرقم المحدد يدويًا.");}
 };
-form("report-form",async data=>{
+form("report-form",async _submittedData=>{
+  const data=collectReportDraft();
   for(const k of ["camp_id",...Object.keys(labels)])data[k]=Number(data[k]);
   data.immediate_danger=Boolean(data.immediate_danger);
   const report=await saveDraft(data,navigator.onLine?"pending":"draft");
