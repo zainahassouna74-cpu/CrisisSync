@@ -75,6 +75,8 @@ Neon migrations and synthetic seed have already been completed; do not run eithe
 
 The current `camps` schema has no separate identifier column, so public camp identifiers are stored with the display name (for example, `مخيم جباليا — JAB-01`). Keep the independent camp access codes secret. The Neon camp update and seed scripts write generated codes only to `%LOCALAPPDATA%\CrisisSync\camp_access_codes.txt`; they never print code values. Incident data and dashboard statistics remain synthetic academic demonstration data.
 
+The Neon camp rename has been completed transactionally while preserving all five camp IDs and existing relations. Render was verified after deployment; one explicitly synthetic report was submitted and tracked successfully. Neon counts after that smoke test are 5 camps, 151 incidents, and 498 incident-history records. This test report is retained in the synthetic dataset. Focused local tests passed (7); the full suite did not complete because an existing TestClient request hung under Python 3.14.8, so no full-suite pass is claimed. Local SQLite databases and backups were not modified.
+
 ### Phase 8A actual local Docker/PostgreSQL result
 
 Docker Desktop and Docker Compose completed an isolated `crisissync_phase8a` build using the local `postgres:16-alpine` image and an approved `python:3.11-slim` pull. The application container is non-root and passed `/api/health` and `/api/ready`; migrations 0000 through 0002 reached `0002_phase7_idempotency` on fresh isolated PostgreSQL. Synthetic display data was loaded only into that isolated database.
