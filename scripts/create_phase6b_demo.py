@@ -13,6 +13,9 @@ from backend.security import hash_secret
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "crisissync_demo_v2.db"
 TARGET = ROOT / "crisissync_demo_phase6b.db"
+demo_password = os.getenv("DEMO_SEED_PASSWORD", "")
+if len(demo_password) < 12:
+    raise RuntimeError("Set a unique DEMO_SEED_PASSWORD of at least 12 characters for the local Phase 6B demo.")
 
 if TARGET.exists():
     raise RuntimeError("Independent Phase 6B demo already exists; refusing to overwrite.")
@@ -35,7 +38,7 @@ orgs = [
     ("مؤسسة الاستجابة المشتركة", "SYN-JOINT", [4], ["Flooding", "Shelter", "Other"]),
     ("مؤسسة الإغاثة الاصطناعية", "SYN-AID", [5], ["Flooding", "Sewage", "Waste", "Shelter", "Other"]),
 ]
-password_hash = hash_secret("Phase6BDemoOnly123!")
+password_hash = hash_secret(demo_password)
 
 with sqlite3.connect(TARGET) as db:
     for index, (name, code, camps, categories) in enumerate(orgs, start=1):

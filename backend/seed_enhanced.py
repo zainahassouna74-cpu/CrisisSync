@@ -4,6 +4,7 @@ from datetime import datetime, timedelta, timezone
 import os
 from pathlib import Path
 import random
+import secrets
 from sqlalchemy import create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
@@ -17,11 +18,11 @@ from .security import hash_secret
 DEFAULT_DEMO_DB_URL = "sqlite:///./crisissync_demo_v2.db"
 
 _CAMPS = [
-    ("الشاطئ — BCH-02", "الشاطئ", "DEMO-CAMP-1"),
-    ("النصيرات — NUS-03", "النصيرات", "DEMO-CAMP-2"),
-    ("خان يونس — KNY-04", "خان يونس", "DEMO-CAMP-3"),
-    ("جباليا — JAB-01", "جباليا", "DEMO-CAMP-4"),
-    ("رفح — RAF-05", "رفح", "DEMO-CAMP-5"),
+    ("الشاطئ — BCH-02", "الشاطئ"),
+    ("النصيرات — NUS-03", "النصيرات"),
+    ("خان يونس — KNY-04", "خان يونس"),
+    ("جباليا — JAB-01", "جباليا"),
+    ("رفح — RAF-05", "رفح"),
 ]
 
 _SCENARIOS = {
@@ -99,8 +100,6 @@ def seed_enhanced(target_url: str | None = None, seed_value: int = 20261222) -> 
     SessionFactory = sessionmaker(bind=engine, autocommit=False, autoflush=False)
     rng = random.Random(seed_value)
     base_time = datetime(2026, 12, 10, 8, 0, 0, tzinfo=timezone.utc).replace(tzinfo=None)
-    demo_secret = "DemoOnly123!"
-
     with SessionFactory() as db:
         if db.query(Camp).first():
             return {"skipped": True, "camps": db.query(Camp).count(), "incidents": db.query(Incident).count()}
@@ -108,10 +107,14 @@ def seed_enhanced(target_url: str | None = None, seed_value: int = 20261222) -> 
         camps = []
         coordinators = {}
         teams_by_camp = {}
-        staff_password_hash = hash_secret(demo_secret)
+        demo_password = os.getenv("DEMO_SEED_PASSWORD")
+        if not demo_password or len(demo_password) < 12:
+            raise RuntimeError("Set a unique DEMO_SEED_PASSWORD of at least 12 characters for local demo seeding.")
+        staff_password_hash = hash_secret(demo_password)
 
-        for idx, (name, location, code) in enumerate(_CAMPS, start=1):
-            camp = Camp(name=name, location=location, access_code_hash=hash_secret(code))
+        for idx, (name, location) in enumerate(_CAMPS, start=1):
+            camp = Camp(name=name, location=location,
+                        access_code_hash=hash_secret(secrets.token_urlsafe(24)))
             db.add(camp)
             db.flush()
             camps.append(camp)

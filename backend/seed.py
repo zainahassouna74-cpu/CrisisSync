@@ -1,5 +1,6 @@
 """Explicit local demo seed. Never use these credentials in a public deployment."""
 import os
+import secrets
 from .database import Base, engine, SessionLocal
 from .models import Camp, User, Incident, IncidentHistory
 from .security import hash_secret
@@ -14,11 +15,15 @@ def seed():
         if db.query(Camp).first():
             print("Database already contains camps; seed skipped.")
             return
-        camp = Camp(name="Demo Camp A", location="Synthetic location A", access_code_hash=hash_secret("DEMO-CAMP"))
+        demo_password = os.getenv("DEMO_SEED_PASSWORD")
+        if not demo_password or len(demo_password) < 12:
+            raise RuntimeError("Set a unique DEMO_SEED_PASSWORD of at least 12 characters for local demo seeding.")
+        camp_access_code = secrets.token_urlsafe(24)
+        camp = Camp(name="Demo Camp A", location="Synthetic location A", access_code_hash=hash_secret(camp_access_code))
         db.add(camp)
         db.flush()
         for name, role in [("coordinator", "coordinator"), ("response", "team")]:
-            db.add(User(username=name, password_hash=hash_secret("DemoOnly123!"), role=role, camp_id=camp.id))
+            db.add(User(username=name, password_hash=hash_secret(demo_password), role=role, camp_id=camp.id))
         scenarios = [
             ("Water pooling", "Flooding", "Water is pooling near the walkway."),
             ("Sewage overflow", "Sewage", "Overflow reported near a shared wash area."),

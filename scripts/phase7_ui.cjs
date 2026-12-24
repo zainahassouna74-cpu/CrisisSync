@@ -1,5 +1,7 @@
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
+const demoCampCode=process.env.DEMO_CAMP_ACCESS_CODE;
+if(!demoCampCode)throw new Error("Set DEMO_CAMP_ACCESS_CODE for the isolated local UI test.");
 
 (async()=>{
   const browser=await chromium.launch({channel:"chrome",headless:true});
@@ -12,7 +14,7 @@ const assert=require("node:assert/strict");
       await page.locator("#camps option").nth(2).waitFor({state:"attached"});
       await context.setOffline(true);
       await page.locator("#camps").selectOption("2");
-      await page.locator("[name=access_code]").fill("DEMO-CAMP-2");
+      await page.locator("[name=access_code]").fill(demoCampCode);
       await page.locator("[name=title]").fill("بلاغ Offline للاختبار");
       await page.locator("[name=description]").fill("تم حفظه أثناء انقطاع الاتصل للاختبار المعزول.");
       await page.locator("#categories label").filter({hasText:"فيضانات"}).click();

@@ -4,9 +4,14 @@ import urllib.request
 import urllib.error
 import socket
 import time
+import os
 
 
 BASE = "http://127.0.0.1:8000"
+DEMO_PASSWORD = os.getenv("DEMO_SEED_PASSWORD", "")
+DEMO_CAMP_ACCESS_CODE = os.getenv("DEMO_CAMP_ACCESS_CODE", "")
+if len(DEMO_PASSWORD) < 12 or not DEMO_CAMP_ACCESS_CODE:
+    raise RuntimeError("Set unique DEMO_SEED_PASSWORD and DEMO_CAMP_ACCESS_CODE values for the local PostgreSQL check.")
 
 
 def request(method, path, payload=None, headers=None):
@@ -28,7 +33,7 @@ def request(method, path, payload=None, headers=None):
 
 
 def login(username):
-    status, body = request("POST", "/api/login", {"username": username, "password": "Phase8ADemoOnly123!"})
+    status, body = request("POST", "/api/login", {"username": username, "password": DEMO_PASSWORD})
     assert status == 200, (username, status, body)
     return body["access_token"]
 
@@ -51,7 +56,7 @@ org2_token = login("org_2")
 
 idempotency_payload = {
     "camp_id": 1,
-    "access_code": "PHASE8-CAMP-1",
+    "access_code": DEMO_CAMP_ACCESS_CODE,
     "title": "PostgreSQL idempotency check",
     "description": "Synthetic isolated PostgreSQL request",
     "category": "Flooding",

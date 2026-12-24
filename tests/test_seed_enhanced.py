@@ -1,4 +1,5 @@
 import sqlite3
+import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from backend.models import Camp, Incident, IncidentHistory, User
@@ -16,7 +17,8 @@ VALID_TRANSITIONS = {
 }
 
 
-def test_seed_enhanced_creates_consistent_dataset(tmp_path):
+def test_seed_enhanced_creates_consistent_dataset(tmp_path, monkeypatch):
+    monkeypatch.setenv("DEMO_SEED_PASSWORD", "SyntheticSeedOnly!2026")
     db_file = tmp_path / "demo_enhanced.db"
     url = "sqlite:///" + db_file.as_posix()
     summary = seed_enhanced(target_url=url, seed_value=20261222)
@@ -78,4 +80,14 @@ def test_seed_enhanced_creates_consistent_dataset(tmp_path):
     # Running a second time skips safely
     second = seed_enhanced(target_url=url, seed_value=20261222)
     assert second["skipped"] is True
+
+
+def test_seed_enhanced_requires_unique_password_before_creating_accounts(tmp_path, monkeypatch):
+    monkeypatch.delenv("DEMO_SEED_PASSWORD", raising=False)
+    db_file = tmp_path / "missing_password_demo.db"
+    with pytest.raises(RuntimeError, match="DEMO_SEED_PASSWORD"):
+        seed_enhanced(target_url="sqlite:///" + db_file.as_posix())
+    if db_file.exists():
+        with sqlite3.connect(db_file) as raw:
+            assert raw.execute("SELECT count(*) FROM users").fetchone()[0] == 0
 

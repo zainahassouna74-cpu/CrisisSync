@@ -1,5 +1,7 @@
 const {chromium}=require("playwright");
 const assert=require("node:assert/strict");
+const demoPassword=process.env.DEMO_SEED_PASSWORD;
+if(!demoPassword||demoPassword.length<12)throw new Error("Set DEMO_SEED_PASSWORD (12+ characters) for the isolated local UI test.");
 
 (async()=>{
   const browser=await chromium.launch({channel:"chrome",headless:true});
@@ -10,13 +12,13 @@ const assert=require("node:assert/strict");
       await page.goto("http://127.0.0.1:"+process.env.port);
       await page.locator("[data-tab=staff]").click();
       await page.locator("[name=username]").fill("org_1");
-      await page.locator("[name=password]").fill("Phase6BDemoOnly123!");
+      await page.locator("[name=password]").fill(demoPassword);
       await page.locator("#login-form button").click();
       await page.locator("#org-dashboard").waitFor();
-      const token=await page.evaluate(async()=>{
-        const response=await fetch("/api/login",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'org_1',password:'Phase6BDemoOnly123!'})});
+      const token=await page.evaluate(async password=>{
+        const response=await fetch("/api/login",{method:"POST",headers:{'Content-Type':'application/json'},body:JSON.stringify({username:'org_1',password})});
         return (await response.json()).access_token;
-      });
+      },demoPassword);
       const prepared=await page.evaluate(async token=>{
         const headers={'Content-Type':'application/json','Authorization':'Bearer '+token};
         const dashboard=await (await fetch('/api/org/dashboard',{headers})).json();
@@ -35,7 +37,7 @@ const assert=require("node:assert/strict");
       await page.reload();
       await page.locator("[data-tab=staff]").click();
       await page.locator("[name=username]").fill("org_1");
-      await page.locator("[name=password]").fill("Phase6BDemoOnly123!");
+      await page.locator("[name=password]").fill(demoPassword);
       await page.locator("#login-form button").click();
       await page.locator("#org-dashboard").waitFor();
       await page.screenshot({path:`docs/phase6b/org-dashboard-${width}.png`,fullPage:true});
