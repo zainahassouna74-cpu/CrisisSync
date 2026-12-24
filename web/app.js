@@ -1,14 +1,17 @@
 const $ = id => document.getElementById(id);
-const labels = {severity:"الشدة", urgency:"الإلحاح", impact:"التأثير", vulnerability:"الهشاشة", escalation_risk:"خطر التصاعد"};
 const statuses = {Submitted:"مُرسل",Verified:"تم التحقق",Assigned:"تم التكليف","In Progress":"قيد التنفيذ",Resolved:"تمت المعالجة",Closed:"مغلق",Rejected:"مرفوض"};
 const priorities = {Low:"منخفضة",Medium:"متوسطة",High:"مرتفعة",Critical:"حرجة"};
-const categories = {Flooding:"فيضانات",Sewage:"صرف صحي",Waste:"نفايات",Shelter:"مأوى",Other:"أخرى"};
+const riskFactorLabels={severity:"الشدة",urgency:"الإلحاح",distinct_reporters:"مبلّغون مختلفون معروفون",impact:"التأثير",continuity:"الاستمرار والتصاعد"};
+const categories = {Waste:"تراكم النفايات",Sewage:"الصرف الصحي",WaterShortage:"نقص مياه الشرب",WaterContamination:"تلوث المياه",Flooding:"الفيضانات والأمطار",Shelter:"المأوى والخيام",FoodShortage:"نقص الغذاء",MedicalSupplies:"الأدوية والمستلزمات الطبية",HealthEnvironment:"مخاطر صحية وبيئية",Power:"الكهرباء والطاقة",Hygiene:"احتياجات النظافة",Other:"أخرى",Flood:"فيضانات",Water:"مياه"};
+const citizenCategories = Object.fromEntries(Object.entries(categories).filter(([value])=>!['Flood','Water'].includes(value)));
+const categoryIcons={Waste:"Waste",Sewage:"Sewage",WaterShortage:"WaterShortage",WaterContamination:"WaterContamination",Flooding:"Flooding",Shelter:"Shelter",FoodShortage:"FoodShortage",MedicalSupplies:"MedicalSupplies",HealthEnvironment:"HealthEnvironment",Power:"Power",Hygiene:"Hygiene",Other:"Other"};
 const pages = {
   report:["تقديم بلاغ جديد","صف الحادث وحدّد مستوى الخطر لمساعدة الفريق على الاستجابة."],
   track:["تتبّع بلاغ","أدخل رقم التتبع للاطّلاع على حالة البلاغ وآخر تحديث."],
   staff:["بوابة الفريق","لمنسقي المخيمات وفرق الاستجابة المخوّلين."]
 };
-let token="", role="", teams=[], items=[], duplicateGroups=[], active="report", busy=false;
+let token="", role="", teams=[], items=[], duplicateGroups=[], incidentClusters=[], active="report", busy=false;
+let orgCategoryFilter="", orgDateFilter="", orgRiskFilter="";
 const pendingStateLabels={draft:"مسودة محفوظة",pending:"بانتظار الاتصال",sending:"جارٍ الإرسال",
   sent:"تم الإرسال",failed:"تعذر الإرسال"};
 
@@ -22,7 +25,7 @@ async function pendingReports(){
 
 async function renderPending(){
   const reports=await pendingReports();
-  $("pending-reports").hidden=!reports.length;
+  $("pending-reports").hidden=!reports.length||Boolean(role)||active!=="report";
   $("pending-list").replaceChildren();
   for(const report of reports){
     const card=element("article","","pending-card");
@@ -45,21 +48,20 @@ function loadDraft(report){
   tab("report");
   const form=$("report-form");
   form.elements.camp_id.value=report.data.camp_id;
-  form.elements.access_code.value=String(report.data.access_code||"").trim();
   form.elements.title.value=report.data.title;
   form.elements.description.value=report.data.description;
+  for(const key of ["area","problem_location","occurred_at"])if(form.elements[key])form.elements[key].value=report.data[key]||"";
   form.querySelector('[name=category][value="'+report.data.category+'"]').checked=true;
-  for(const [key,value] of Object.entries(labels)){
-    const radio=form.querySelector('[name='+key+'][value="'+report.data[key]+'"]');
-    if(radio)radio.checked=true;
-  }
-  form.elements.immediate_danger.checked=report.data.immediate_danger;
+  form.elements.reporter_name.value="";
+  form.elements.reporter_phone.value="";
   form.dataset.editing=report.id;
 }
 
 async function saveDraft(data,status="draft"){
   const id=$("report-form").dataset.editing||localId();
-  const report={id,data,status,attempts:Number(await getAttempts(id)),updatedAt:Date.now()};
+  const safeData={...data};
+  delete safeData.reporter_name;delete safeData.reporter_phone;delete safeData.access_code;
+  const report={id,data:safeData,status,attempts:Number(await getAttempts(id)),updatedAt:Date.now()};
   await CrisisSyncOffline.put(report);
   $("report-form").dataset.editing=id;
   await renderPending();
@@ -69,8 +71,6 @@ async function saveDraft(data,status="draft"){
 function collectReportDraft(){
   const form=$("report-form");
   const data=Object.fromEntries(new FormData(form));
-  data.access_code=String(data.access_code||"").trim();
-  data.immediate_danger=form.elements.immediate_danger.checked;
   return data;
 }
 
@@ -94,7 +94,7 @@ async function getAttempts(id){
 }
 
 async function submissionFailure(response){
-  if(response.status===403)return "رمز المخيم غير صحيح أو لا يطابق المخيم المختار. تحقق من الرمز المحفوظ للبلاغ.";
+  if(response.status===403)return "تعذر اعتماد المخيم المختار. أعد تحميل قائمة المخيمات وحاول مجددًا.";
   if(response.status===409)return "تعارض في مفتاح منع التكرار. قد تكون محاولة سابقة وصلت ببيانات مختلفة؛ تحقق من البلاغ قبل إعادة الإرسال.";
   if(response.status===413)return "حجم البلاغ أكبر من الحد المسموح. اختصر الوصف ثم راجع البلاغ قبل إعادة الإرسال.";
   if(response.status===429){
@@ -104,9 +104,8 @@ async function submissionFailure(response){
   if(response.status===422){
     const body=await response.json().catch(()=>null);
     if(body?.detail==="Invalid Idempotency-Key")return "تعذر إنشاء مفتاح الإرسال. احفظ البلاغ كمسودة ثم أعد المحاولة.";
-    const fieldNames={camp_id:"المخيم",access_code:"رمز المخيم",category:"نوع الحادث",title:"عنوان البلاغ",
-      description:"وصف الحادث",severity:"الشدة",urgency:"الإلحاح",impact:"التأثير",
-      vulnerability:"الهشاشة",escalation_risk:"خطر التصاعد",immediate_danger:"الخطر الفوري"};
+    const fieldNames={camp_id:"المخيم",category:"نوع الحادث",title:"عنوان البلاغ",
+      description:"وصف الحادث",area:"المنطقة",problem_location:"موقع المشكلة",reporter_name:"الاسم",reporter_phone:"رقم الجوال"};
     const fields=[...new Set((Array.isArray(body?.detail)?body.detail:[])
       .map(item=>Array.isArray(item.loc)?fieldNames[item.loc[item.loc.length-1]]:null).filter(Boolean))];
     return fields.length?"تحقق من الحقول التالية: "+fields.join("، ")+".":"بيانات البلاغ غير صالحة أو غير مكتملة. راجع الحقول المطلوبة.";
@@ -115,19 +114,13 @@ async function submissionFailure(response){
   return "رفض الخادم البلاغ (HTTP "+response.status+"). بقي محفوظًا محليًا.";
 }
 
-async function sendPending(report){
+async function sendPending(report,payload=report.data){
   if(!navigator.onLine)return;
-  report.data.access_code=String(report.data.access_code||"").trim();
-  if(/access code\s*:/i.test(report.data.access_code)){
-    report.status="failed";
-    report.error="انسخ الرمز وحده من السطر المنفصل، دون اسم المخيم أو عبارة access code:.";
-    await CrisisSyncOffline.put(report);await renderPending();return;
-  }
   report.status="sending";report.attempts=(report.attempts||0)+1;await CrisisSyncOffline.put(report);
   await renderPending();
   try{
     const headers={"Content-Type":"application/json","Idempotency-Key":report.id};
-    const response=await fetch("/api/incidents",{method:"POST",headers,body:JSON.stringify(report.data),
+    const response=await fetch("/api/incidents",{method:"POST",headers,body:JSON.stringify(payload),
       signal:AbortSignal.timeout(20000)});
     if(!response.ok){
       report.status="failed";
@@ -141,6 +134,7 @@ async function sendPending(report){
     const created=await response.json();
     await CrisisSyncOffline.remove(report.id);
     reference(created.tracking_id);
+    if(created.reference_code){$("submission-reference").textContent="رقم البلاغ: "+created.reference_code+" · رمز التتبع محفوظ في هذه الجلسة.";$("submission-reference").hidden=false;}
     await renderPending();
     message("تم إرسال البلاغ وتأكيد الخادم.");
   }catch(error){
@@ -152,6 +146,7 @@ async function sendPending(report){
 }
 
 async function syncPending(){
+  if(role||active!=="report")return;
   for(const report of await pendingReports()){
     if(report.nextAttempt&&report.nextAttempt>Date.now())continue;
     await sendPending(report);
@@ -163,7 +158,7 @@ function updateConnection(){
   $("offline-status").textContent=online?"متصل بالإنترنت":"غير متصل بالإنترنت — يمكن حفظ المسودة ولن يُؤكد وصولها";
   $("offline-status").className="offline-status "+(online?"online":"offline");
   $("sync-pending").disabled=!online;
-  if(online)syncPending();
+  if(online&&!role&&active==="report")syncPending();
 }
 window.addEventListener("online",updateConnection);
 window.addEventListener("offline",updateConnection);
@@ -193,6 +188,11 @@ function message(text="",error=false){
 }
 function tab(name){
   active=name;
+  $("pending-reports").hidden=Boolean(role)||name!=="report"||!$("pending-list").children.length;
+  if(name==="report"&&!role){
+    renderPending();
+    if(navigator.onLine)syncPending();
+  }
   for(const key of Object.keys(pages)) $(key).hidden=key!==name;
   document.querySelectorAll("[data-tab]").forEach(b=>{
     if(b.dataset.tab===name)b.setAttribute("aria-current","page");
@@ -258,28 +258,15 @@ function form(id,task){
     run(()=>task(data));
   };
 }
-function radio(parent,name,value,text,checked=false){
+function radio(parent,name,value,text,checked=false,iconId=value){
   const label=element("label"), input=element("input");
   Object.assign(input,{type:"radio",name,value,checked,defaultChecked:checked,required:true});
   label.append(input);
-  if(name==="category")label.append(icon(value));
+  if(name==="category")label.append(icon(iconId));
   label.append(text);
   parent.append(label);
 }
-for(const [value,text] of Object.entries(categories))radio($("categories"),"category",value,text);
-for(const [key,text] of Object.entries(labels)){
-  const group=element("fieldset"), scale=element("div","","scale");
-  group.append(element("legend",text),scale);
-  const tips={severity:"ما حجم الضرر؟ من تلف بسيط إلى تهديد للحياة.",urgency:"كم يحتمل الانتظار؟ من يوم أو أكثر إلى تدخل الآن.",impact:"من يتأثر؟ من شخص واحد إلى معظم المخيم.",vulnerability:"هل يحتاج المتضررون إلى مساعدة؟ من استقلال تام إلى عجز عن الإخلاء.",escalation_risk:"هل قد يتفاقم الحادث؟ من وضع مستقر إلى انتشار سريع."};
-  group.append(element("small",tips[key]));
-  for(let n=1;n<=5;n++){
-    radio(scale,key,n,String(n));
-    const hint=n+" · "+["ضئيل","محدود","متوسط","مرتفع","شديد جدًا"][n-1];
-    scale.lastChild.title=hint;
-    scale.lastChild.firstChild.setAttribute("aria-label",hint);
-  }
-  $("levels").append(group);
-}
+for(const [value,text] of Object.entries(citizenCategories))radio($("categories"),"category",value,text,false,categoryIcons[value]);
 async function loadCamps(){
   $("retry").hidden=true;
   try{
@@ -314,14 +301,17 @@ $("copy").onclick=async()=>{
 };
 form("report-form",async _submittedData=>{
   const data=collectReportDraft();
-  for(const k of ["camp_id",...Object.keys(labels)])data[k]=Number(data[k]);
-  data.immediate_danger=Boolean(data.immediate_danger);
+  data.camp_id=Number(data.camp_id);
+  for(const key of ["area","problem_location","occurred_at","reporter_name","reporter_phone"]){if(!data[key])delete data[key];}
+  $("report-form").elements.reporter_name.value="";
+  $("report-form").elements.reporter_phone.value="";
+  $("submission-reference").hidden=true;
   const report=await saveDraft(data,navigator.onLine?"pending":"draft");
   if(navigator.onLine){
-    await sendPending(report);
+    await sendPending(report,data);
   }else{
     report.status="pending";await CrisisSyncOffline.put(report);await renderPending();
-    message("حُفظت المسودة محليًا. لن يُؤكد وصولها حتى يعود الاتصال والإرسال الناجح.");
+    message("حُفظت المسودة غير الحساسة محليًا دون بيانات التواصل. لن يُؤكد وصولها حتى يعود الاتصال والإرسال الناجح.");
   }
 });
 tracking.oninput=()=>$("result").hidden=true;
@@ -354,20 +344,23 @@ form("login-form",async data=>{
 });
 async function refresh(){
   if(role==="humanitarian_org"){
-    const [data,profile]=await Promise.all([
+    const [data,profile,clusters,notificationData]=await Promise.all([
       api("/org/dashboard",undefined,"GET",true),
       api("/org/me",undefined,"GET",true),
+      api("/org/clusters",undefined,"GET",true),
+      api("/notifications",undefined,"GET",true),
     ]);
     $("dashboard").hidden=true;
     $("org-dashboard").hidden=false;
     $("org-name").textContent=profile.organization.name;
     $("org-profile").textContent="التخصصات: "+profile.specialties.map(value=>categories[value]||value).join("، ")+" | المخيمات المخولة: "+profile.authorized_camps.map(camp=>camp.name).join("، ");
-    renderOrganization(data);
+    renderOrganization(data,clusters,notificationData);
     return;
   }
   const list=await api("/dashboard",undefined,"GET",true);
   teams=role==="coordinator"?await api("/teams",undefined,"GET",true):[];
   duplicateGroups=role==="coordinator"?await api("/duplicates",undefined,"GET",true):[];
+  incidentClusters=role==="coordinator"?await api("/coordinator/clusters",undefined,"GET",true):[];
   items=list;
   render();
 }
@@ -417,19 +410,93 @@ function orgCard(row,available){
   return card;
 }
 
-function renderOrganization(data){
+function renderOrganization(data,clusters=[],notificationData={items:[],unread:0}){
+  const filtered=clusters.filter(row=>(!orgCategoryFilter||row.category===orgCategoryFilter)&&
+    (!orgDateFilter||(row.first_report_at||"").slice(0,10)===orgDateFilter)&&
+    (!orgRiskFilter||row.risk_level===orgRiskFilter));
+  const available=filtered.filter(row=>row.eligible&&!row.claim_id&&!row.claimed_by_other&&row.status!=="Closed");
+  const active=filtered.filter(row=>row.claim_id&&row.claim_status!=="Resolved"&&row.claim_status!=="Released").concat(filtered.filter(row=>row.claimed_by_other));
+  const resolved=filtered.filter(row=>row.claim_id&&row.claim_status==="Resolved");
   $("org-metrics").replaceChildren(
-    metric("المستلمة",data.metrics.claimed),
-    metric("المنجزة",data.metrics.completed),
-    metric("نسبة الإنجاز",data.metrics.completion_rate+"%"),
+    metric("إجمالي الحوادث",clusters.length),
+    metric("حرجة",clusters.filter(row=>row.risk_level==="Critical").length),
+    metric("غير مستلمة",available.length),
+    metric("قيد العمل",active.filter(row=>!row.claimed_by_other).length),
+    metric("بلاغات مرتبطة",clusters.reduce((sum,row)=>sum+row.report_count,0)),
   );
-  $("org-available").replaceChildren(...(data.available.map(row=>orgCard(row,true))));
-  $("org-active").replaceChildren(...(data.active.map(row=>orgCard(row,false))));
-  $("org-resolved").replaceChildren(...(data.resolved.map(row=>orgCard(row,false))));
-  if(!data.available.length)$("org-available").append(element("p","لا توجد بلاغات متاحة حاليًا."));
-  if(!data.active.length)$("org-active").append(element("p","لا توجد مهام نشطة."));
-  if(!data.resolved.length)$("org-resolved").append(element("p","لا توجد مهام منجزة."));
+  const chartRows=clusters.map(row=>({...row,created_at:row.first_report_at}));
+  const riskOptions={Critical:"حرجة",High:"مرتفعة",Medium:"متوسطة",Low:"منخفضة"};
+  const clear=element("button",orgCategoryFilter||orgDateFilter||orgRiskFilter?"مسح مرشح الرسم":"عرض كل الحوادث");
+  clear.onclick=()=>{orgCategoryFilter="";orgDateFilter="";orgRiskFilter="";renderOrganization(data,clusters,notificationData);};
+  $("org-charts").replaceChildren(Phase5Charts.donut("الحوادث حسب النوع",chartRows,"category",categories,value=>{
+    orgCategoryFilter=orgCategoryFilter===value?"":value;renderOrganization(data,clusters,notificationData);
+  }),Phase5Charts.donut("الحوادث حسب الخطورة",chartRows,"risk_level",riskOptions,value=>{
+    orgRiskFilter=orgRiskFilter===value?"":value;renderOrganization(data,clusters,notificationData);
+  }),Phase5Charts.timeLine("الحوادث عبر الزمن",chartRows,value=>{
+    orgDateFilter=orgDateFilter===value?"":value;renderOrganization(data,clusters,notificationData);
+  }),clear);
+  $("org-available").replaceChildren(...available.map(row=>clusterCard(row,"available")));
+  $("org-active").replaceChildren(...active.map(row=>clusterCard(row,"active")));
+  $("org-resolved").replaceChildren(...resolved.map(row=>clusterCard(row,"resolved")));
+  if(!available.length)$("org-available").append(element("p","لا توجد حوادث متاحة حاليًا."));
+  if(!active.length)$("org-active").append(element("p","لا توجد حوادث نشطة."));
+  if(!resolved.length)$("org-resolved").append(element("p","لا توجد حوادث منجزة."));
+  $("org-notification-count").textContent=String(notificationData.unread||0);
+  $("org-notifications").replaceChildren(...(notificationData.items||[]).slice(0,8).map(item=>{
+    const row=element("article","","notification-row"+(item.read?"":" unread"));
+    row.append(element("strong",item.title),element("p",item.body),element("small",new Date(Metrics.instant(item.created_at)).toLocaleString("ar")));
+    if(!item.read){const read=element("button","تحديد كمقروء");read.onclick=()=>run(async()=>{await api("/notifications/"+item.id+"/read",undefined,"POST",true);await refresh();});row.append(read);}
+    return row;
+  }));
 }
+
+function clusterCard(row,mode){
+  const card=element("article","","panel org-card");
+  if(row.immediate_danger)card.append(element("b","خطر فوري نشط · مراجعة عاجلة","org-danger"));
+  const level=priorities[row.risk_level]||row.risk_level;
+  card.append(element("strong",row.title),
+    element("p","المخيم: "+row.camp_name+" · المنطقة: "+row.area),
+    element("p","النوع: "+(categories[row.category]||row.category)+" · الخطورة: "+level+" ("+row.risk_score+"/100)"),
+    element("p",row.report_count+" بلاغ مرتبط · "+row.distinct_reporters+" معرّف تواصل مختلفًا (تقديري)"),
+    element("p","من "+new Date(Metrics.instant(row.first_report_at)).toLocaleString("ar")+" إلى "+new Date(Metrics.instant(row.last_report_at)).toLocaleString("ar")));
+  const bar=element("div","","risk-bar"), fill=element("span");fill.style.width=Math.max(0,Math.min(100,row.risk_score))+"%";bar.append(fill);card.append(bar);
+  const factorList=element("div","","risk-factors");
+  for(const factor of row.risk_explanation?.factors||[]){
+    const line=element("div","","risk-factor");
+    line.append(element("span",riskFactorLabels[factor.key]||factor.key),element("small",String(factor.value)+" · وزن "+factor.weight+"% · مساهمة "+factor.contribution));
+    const factorBar=element("div","","risk-bar"),factorFill=element("span");
+    factorFill.style.width=Math.max(0,Math.min(100,Number(factor.points)||0))+"%";factorBar.append(factorFill);line.append(factorBar);factorList.append(line);
+  }
+  if(factorList.children.length)card.append(element("p","الدرجة المقترحة للدعم فقط؛ تُعتمد الاستجابة بعد مراجعة المؤسسة."),factorList);
+  if(row.claimed_by_other)card.append(element("p","مستلمة من مؤسسة مخوّلة أخرى."));
+  const timeline=element("button","عرض الخط الزمني");timeline.onclick=()=>run(async()=>{
+    const events=await api("/org/clusters/"+row.id+"/timeline",undefined,"GET",true);
+    let list=card.querySelector(".org-timeline");
+    if(list){list.remove();timeline.textContent="عرض الخط الزمني";return;}
+    list=element("ol","","org-timeline");
+    for(const event of events){const li=element("li",event.label+" · "+new Date(Metrics.instant(event.at)).toLocaleString("ar"));list.append(li);}
+    card.append(list);timeline.textContent="إخفاء الخط الزمني";
+  });card.append(timeline);
+  if(mode==="available"){
+    const claim=element("button","استلام الحادثة","primary");
+    claim.onclick=()=>run(async()=>{await api("/org/clusters/"+row.id+"/claim",undefined,"POST",true);await refresh();message("تم استلام الحادثة.");});
+    card.append(claim);
+  } else if(row.claim_id&&mode==="active"){
+    if(row.claim_status==="Active"){
+      const start=element("button","بدء المعالجة","primary");start.onclick=()=>run(async()=>{await api("/org/claims/"+row.claim_id+"/start",undefined,"POST",true);await refresh();});card.append(start);
+      const done=element("button","تأكيد المعالجة");done.onclick=()=>run(async()=>{await api("/org/claims/"+row.claim_id+"/resolve",undefined,"POST",true);await refresh();});card.append(done);
+    }
+    const contact=element("button","بيانات التواصل المصرح بها");contact.onclick=()=>run(async()=>{
+      const data=await api("/org/incidents/"+row.incident_id+"/contact",undefined,"GET",true);
+      const detail=card.querySelector(".contact-detail");
+      if(detail){detail.remove();return;}
+      card.append(element("p",[(data.name||""), (data.phone||"")].filter(Boolean).join(" · ")||"لم يقدّم المبلّغ بيانات تواصل.","contact-detail"));
+    });card.append(contact);
+  }
+  return card;
+}
+
+$("org-read-all").onclick=()=>run(async()=>{await api("/notifications/read-all",undefined,"POST",true);await refresh();});
 function card(i){
   const row=element("details"), head=element("summary"), body=element("div","","stack");
   head.append(icon(i.category),element("strong",i.title));
@@ -441,6 +508,26 @@ function card(i){
   }
   head.append(element("span",priorities[rank],"chip "+(active?rank:"past")),element("span",statuses[i.status],"chip state"));
   body.append(element("b",categories[i.category]),element("p",i.description),priorityCard(i));
+  const linkedCluster=incidentClusters.find(cluster=>cluster.members.includes(i.id));
+  if(linkedCluster){
+    const risk=element("section","","cluster-risk");
+    risk.append(element("h3","حادثة مجمّعة · "+linkedCluster.report_count+" بلاغ"),
+      element("p","الخطورة المقترحة: "+priorities[linkedCluster.risk_level]+" · "+linkedCluster.risk_score+"/100. القرار النهائي يبقى للمنسق."));
+    const factors=element("div","","risk-factors");
+    for(const factor of linkedCluster.risk_explanation?.factors||[]){
+      const line=element("div","","risk-factor");line.append(element("span",riskFactorLabels[factor.key]||factor.key),element("small","وزن "+factor.weight+"% · مساهمة "+factor.contribution));
+      const progress=element("div","","risk-bar"),progressFill=element("span");progressFill.style.width=Math.max(0,Math.min(100,Number(factor.points)||0))+"%";progress.append(progressFill);line.append(progress);factors.append(line);
+    }
+    if(factors.children.length)risk.append(factors);
+    if(linkedCluster.immediate_danger)risk.append(element("b","خطر فوري نشط · تُعرض للمراجعة العاجلة مهما كانت الدرجة المعتمدة.","org-danger"));
+    if(linkedCluster.members.length>1){
+      const split=element("button","فصل هذا البلاغ عن الحادثة");split.onclick=()=>run(async()=>{
+        const reason=prompt("سبب فصل البلاغ (3 أحرف على الأقل):");if(!reason||reason.trim().length<3)return;
+        await api("/coordinator/clusters/"+linkedCluster.id+"/split/"+i.id,{reason:reason.trim()},"POST",true);await refresh();message("تم فصل البلاغ مع الاحتفاظ بسجله.");
+      });risk.append(split);
+    }
+    body.append(risk);
+  }
   if(i.created_at)body.append(element("p","وقت الإرسال · "+new Date(Metrics.instant(i.created_at)).toLocaleString("ar")));
   const duplicateGroup=duplicateGroups.find(group=>group.incident_id===i.id);
   if(role==="coordinator"&&duplicateGroup){

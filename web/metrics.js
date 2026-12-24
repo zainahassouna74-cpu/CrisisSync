@@ -1,9 +1,14 @@
-// Database timestamps are UTC. Calendar filters and charts use the same UTC day.
+// Database timestamps are UTC; calendar filters and charts show the viewer's local calendar day.
 const Metrics = (() => {
   const active = i => !["Resolved","Closed","Rejected"].includes(i.status);
   const priority = i => i.approved_priority || i.suggested_priority;
-  const day = i => (i.created_at || "").slice(0,10);
   const instant = value => Date.parse(/[Zz]|[+-]\d\d:\d\d$/.test(value)?value:value+"Z");
+  const day = i => {
+    const timestamp=instant(i.created_at||"");
+    if(!Number.isFinite(timestamp))return "";
+    const date=new Date(timestamp),pad=value=>String(value).padStart(2,"0");
+    return date.getFullYear()+"-"+pad(date.getMonth()+1)+"-"+pad(date.getDate());
+  };
   function filter(rows,f){
     return rows.filter(i=>(!f.from||day(i)>=f.from)&&(!f.to||(day(i)&&day(i)<=f.to))&&
       (!f.status||i.status===f.status)&&(!f.category||i.category===f.category)&&

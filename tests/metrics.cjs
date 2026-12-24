@@ -1,5 +1,5 @@
 const assert=require("node:assert/strict");
-const {stats,filter}=require("../web/metrics.js");
+const {stats,filter,day}=require("../web/metrics.js");
 const base={created_at:"2026-12-01T00:00:00",category:"Waste",suggested_priority:"Critical",immediate_danger:true};
 const rows=["Submitted","Verified","Assigned","In Progress","Resolved","Closed","Rejected"].map(status=>({...base,status}));
 Object.assign(rows[3],{started_at:"2026-12-01T01:00:00"});
@@ -8,7 +8,12 @@ Object.assign(rows[5],{created_at:"2026-12-02T23:59:00",approved_priority:"Low",
 assert.deepEqual(stats(rows),{total:7,open:4,resolved:1,closed:1,danger:4,rate:33.3,response:90,resolution:120});
 assert.equal(stats([]).response,null);
 assert.equal(stats([rows[6]]).rate,null);
-assert.deepEqual(filter(rows,{category:"Other",status:"Closed",priority:"Low",from:"2026-12-02",to:"2026-12-02"}),[rows[5]]);
+const closedDay=day(rows[5]);
+assert.deepEqual(filter(rows,{category:"Other",status:"Closed",priority:"Low",from:closedDay,to:closedDay}),[rows[5]]);
 for(const f of [{category:"Waste"},{priority:"Critical"},{to:"2026-12-01"}])assert.equal(filter(rows,f).length,6);
-assert.equal(filter(rows,{from:"2026-12-03"}).length,0);
+assert.equal(filter(rows,{from:"2027-01-01"}).length,0);
+const offsetRow={created_at:"2026-12-01T00:30:00+02:00"};
+const localDate=new Date(Date.parse(offsetRow.created_at));
+const pad=value=>String(value).padStart(2,"0");
+assert.equal(day(offsetRow),`${localDate.getFullYear()}-${pad(localDate.getMonth()+1)}-${pad(localDate.getDate())}`);
 console.log("Metrics and filters OK");

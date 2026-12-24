@@ -23,8 +23,10 @@ class User(Base):
 
 class Incident(Base):
     __tablename__ = "incidents"
+    __table_args__ = (Index("ix_incidents_reference_code", "reference_code", unique=True),)
     id = Column(Integer, primary_key=True)
     tracking_id = Column(String(64), unique=True, nullable=False, default=lambda: secrets.token_urlsafe(24))
+    reference_code = Column(String(24))
     title = Column(String(200), nullable=False)
     description = Column(Text, nullable=False)
     category = Column(String(100), nullable=False)
@@ -40,6 +42,15 @@ class Incident(Base):
     approved_priority = Column(String(20))
     status = Column(String(30), default="Submitted", nullable=False)
     assigned_to = Column(Integer, ForeignKey("users.id"))
+    area = Column(String(120))
+    problem_location = Column(String(200))
+    occurred_at = Column(DateTime)
+    reporter_name_enc = Column(Text)
+    reporter_phone_enc = Column(Text)
+    reporter_key = Column(String(64), index=True)
+    risk_score = Column(Integer)
+    risk_level = Column(String(20))
+    risk_explanation = Column(Text)
     created_at = Column(DateTime, default=utc_now)
     updated_at = Column(DateTime, default=utc_now, onupdate=utc_now)
 
@@ -171,4 +182,60 @@ class OrganizationTask(Base):
     started_at = Column(DateTime)
     resolved_at = Column(DateTime)
     coordinator_note = Column(Text)
+
+
+class IncidentCluster(Base):
+    __tablename__ = "incident_clusters"
+    id = Column(Integer, primary_key=True)
+    camp_id = Column(Integer, ForeignKey("camps.id"), nullable=False, index=True)
+    title = Column(String(200), nullable=False)
+    category = Column(String(100), nullable=False)
+    area = Column(String(120), nullable=False)
+    status = Column(String(30), nullable=False, default="Open")
+    first_report_at = Column(DateTime, nullable=False, default=utc_now)
+    last_report_at = Column(DateTime, nullable=False, default=utc_now)
+    report_count = Column(Integer, nullable=False, default=1)
+    distinct_reporters = Column(Integer, nullable=False, default=0)
+    risk_score = Column(Integer, nullable=False, default=0)
+    risk_level = Column(String(20), nullable=False, default="Low")
+    immediate_danger = Column(Boolean, nullable=False, default=False)
+    risk_explanation = Column(Text, nullable=False, default="{}")
+    organization_id = Column(Integer, ForeignKey("humanitarian_orgs.id"))
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    updated_at = Column(DateTime, nullable=False, default=utc_now, onupdate=utc_now)
+
+
+class IncidentClusterMember(Base):
+    __tablename__ = "incident_cluster_members"
+    id = Column(Integer, primary_key=True)
+    cluster_id = Column(Integer, ForeignKey("incident_clusters.id", ondelete="CASCADE"), nullable=False, index=True)
+    incident_id = Column(Integer, ForeignKey("incidents.id", ondelete="CASCADE"), nullable=False, unique=True)
+    linked_by = Column(String(20), nullable=False, default="system")
+    similarity = Column(Float, nullable=False, default=1.0)
+    linked_at = Column(DateTime, nullable=False, default=utc_now)
+    __table_args__ = (UniqueConstraint("cluster_id", "incident_id", name="uq_cluster_member"),)
+
+
+class RiskScoreHistory(Base):
+    __tablename__ = "risk_score_history"
+    id = Column(Integer, primary_key=True)
+    cluster_id = Column(Integer, ForeignKey("incident_clusters.id", ondelete="CASCADE"), nullable=False, index=True)
+    score = Column(Integer, nullable=False)
+    level = Column(String(20), nullable=False)
+    explanation = Column(Text, nullable=False)
+    changed_at = Column(DateTime, nullable=False, default=utc_now)
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    incident_id = Column(Integer, ForeignKey("incidents.id", ondelete="CASCADE"))
+    cluster_id = Column(Integer, ForeignKey("incident_clusters.id", ondelete="CASCADE"))
+    event_type = Column(String(40), nullable=False)
+    title = Column(String(160), nullable=False)
+    body = Column(String(500), nullable=False)
+    dedupe_key = Column(String(128), nullable=False, unique=True)
+    created_at = Column(DateTime, nullable=False, default=utc_now)
+    read_at = Column(DateTime)
 

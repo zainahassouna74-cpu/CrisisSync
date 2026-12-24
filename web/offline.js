@@ -28,6 +28,11 @@
   }
 
   async function put(report) {
+    // PII, access credentials, and risk judgements are never kept in IndexedDB.
+    if (report?.data) {
+      report = { ...report, data: { ...report.data } };
+      for (const key of ["reporter_name", "reporter_phone", "access_code"]) delete report.data[key];
+    }
     const db = await openDb();
     await tx(db, "readwrite", store => store.put(report));
     db.close();
@@ -41,7 +46,11 @@
     const db = await openDb();
     const reports = await tx(db, "readonly", store => store.getAll());
     db.close();
-    return reports;
+    return reports.map(report => {
+      const data = { ...(report.data || {}) };
+      for (const key of ["reporter_name", "reporter_phone", "access_code"]) delete data[key];
+      return { ...report, data };
+    });
   }
   window.CrisisSyncOffline = { put, remove, all };
 })();

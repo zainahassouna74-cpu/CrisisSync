@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#142B3D">
 <title>CrisisSync | تنسيق بلاغات المخيمات</title>
-<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css?v=5"><script src="/offline.js?v=7" defer></script><script src="/metrics.js?v=5" defer></script><script src="/app.js?v=7" defer></script><script src="/priority.js?v=5" defer></script><script src="/charts.js?v=5" defer></script><script src="/dashboard.js?v=5" defer></script>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css?v=6"><script src="/offline.js?v=8" defer></script><script src="/metrics.js?v=6" defer></script><script src="/app.js?v=9" defer></script><script src="/priority.js?v=5" defer></script><script src="/charts.js?v=5" defer></script><script src="/dashboard.js?v=5" defer></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="sprite">
@@ -17,6 +17,13 @@
 <symbol id="Waste" viewBox="0 0 24 24"><path d="M3 6H21M9 6V3H15V6M5 6L7 21H17L19 6M10 10V17M14 10V17"/></symbol>
 <symbol id="Shelter" viewBox="0 0 24 24"><path d="M2 20L14 3M22 20L10 3M4 20H20M8 20L12 13 16 20"/></symbol>
 <symbol id="Other" viewBox="0 0 24 24"><path d="M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z"/></symbol>
+<symbol id="WaterShortage" viewBox="0 0 24 24"><path d="M12 2Q5 11 5 14A7 7 0 0 0 19 14Q19 11 12 2ZM12 10V18M8 14H16"/></symbol>
+<symbol id="WaterContamination" viewBox="0 0 24 24"><path d="M12 2Q5 11 5 14A7 7 0 0 0 19 14Q19 11 12 2ZM9 12L15 18M15 12L9 18"/></symbol>
+<symbol id="FoodShortage" viewBox="0 0 24 24"><path d="M4 10H20L18 21H6ZM3 7H21M8 7Q8 3 12 3T16 7"/></symbol>
+<symbol id="MedicalSupplies" viewBox="0 0 24 24"><path d="M9 3H15V9H21V15H15V21H9V15H3V9H9Z"/></symbol>
+<symbol id="HealthEnvironment" viewBox="0 0 24 24"><path d="M12 3L22 21H2ZM12 9V14M12 17V17.2"/></symbol>
+<symbol id="Power" viewBox="0 0 24 24"><path d="M13 2L5 13H11L10 22 19 10H13Z"/></symbol>
+<symbol id="Hygiene" viewBox="0 0 24 24"><path d="M12 3V13M7 6L12 11 17 6M5 15Q12 12 19 15L17 21H7Z"/></symbol>
 <symbol id="bars" viewBox="0 0 24 24"><path d="M4 19V14M10 19V10M16 19V6M22 19V2"/></symbol>
 <symbol id="send" viewBox="0 0 24 24"><path d="M21 3L2 11 10 14 13 22ZM10 14L21 3"/></symbol>
 <symbol id="alert" viewBox="0 0 24 24"><path d="M12 3L22 21H2ZM12 10V14M12 17V17.2"/></symbol>
@@ -34,8 +41,9 @@
 </div></header>
 <main class="wrap">
 <noscript>يرجى تفعيل JavaScript لاستخدام المنصة.</noscript>
-<div class="hero"><div><h1 id="title">تقديم بلاغ جديد</h1><p id="intro">صف الحادث وحدّد مستوى الخطر لمساعدة الفريق على الاستجابة.</p></div></div>
+<div class="hero"><div><h1 id="title">تقديم بلاغ جديد</h1><p id="intro">صف المشكلة ومكانها. يراجع المختصون مستوى الخطورة.</p></div></div>
 <div id="message" role="status" hidden></div>
+<p id="submission-reference" class="submission-reference" hidden></p>
 <div id="offline-status" class="offline-status" role="status">فحص الاتصال…</div>
 <section id="pending-reports" class="panel pending-reports" hidden>
 <h2>بلاغات معلّقة</h2>
@@ -46,20 +54,19 @@
 <form id="report-form" class="layout">
 <div class="panel stack">
 <h2><svg><use href="#add"/></svg>تفاصيل الحادث</h2>
-<div class="pair">
 <label>المخيم<select name="camp_id" id="camps" required><option value="">اختر المخيم</option></select></label>
-<label>رمز المخيم<input name="access_code" type="password" dir="ltr" required autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="100" placeholder="أدخل رمز المخيم"></label>
-</div>
 <fieldset> <legend>نوع الحادث</legend><div id="categories"></div></fieldset>
 <label>عنوان البلاغ<input name="title" minlength="3" maxlength="200" required placeholder="مثال: تجمّع مياه قرب المدخل"></label>
-<label>وصف الحادث<textarea name="description" minlength="3" maxlength="2000" required placeholder="صف ما حدث والموقع التقريبي دون أسماء أو أرقام هواتف"></textarea></label>
-</div>
-<div class="panel stack">
-<h2><svg><use href="#bars"/></svg>تقييم الخطر</h2>
-<p>اختر درجة لكل عامل. يراجع المنسّق الأولوية ويعتمدها.</p>
-<small>1 ضئيل · 2 محدود · 3 متوسط · 4 مرتفع · 5 شديد جدًا</small><div id="levels"></div>
-<label class="danger"><svg><use href="#alert"/></svg>يوجد خطر فوري<input type="checkbox" name="immediate_danger"></label>
-<small>عند الخطر الفوري اتصل بالطوارئ المحلية. هذا التقييم لا يغني عنها.</small><button class="primary" id="submit">إرسال البلاغ <svg><use href="#send"/></svg></button>
+<label>المنطقة أو الحي<input name="area" maxlength="120" placeholder="مثال: المنطقة الشمالية"></label>
+<label>موقع المشكلة أو أقرب معلم<input name="problem_location" maxlength="200" placeholder="مثال: بجانب نقطة المياه 2"></label>
+<label>وقت حدوث المشكلة (اختياري)<input name="occurred_at" type="datetime-local"></label>
+<label>وصف المشكلة<textarea name="description" minlength="3" maxlength="2000" required placeholder="صف المشكلة دون ذكر أسماء أو أرقام تواصل داخل الوصف"></textarea></label>
+<p class="privacy-note">نسخة أكاديمية تجريبية ببيانات اصطناعية وليست خدمة طوارئ رسمية. لا تدخل بيانات شخصية حقيقية. عند وجود خطر مباشر، اتصل بخدمات الطوارئ المحلية.</p>
+<details><summary>بيانات تواصل اختيارية</summary><p>لا تُحفظ هذه الحقول عند العمل دون اتصال. عند تهيئة التشفير يمكن إتاحتها للمختص المخوّل بعد استلام البلاغ.</p>
+<label>الاسم (اختياري)<input name="reporter_name" maxlength="120" autocomplete="name"></label>
+<label>رقم الجوال (اختياري)<input name="reporter_phone" maxlength="40" autocomplete="tel" inputmode="tel" dir="ltr"></label></details>
+<input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" hidden>
+<button class="primary" id="submit">إرسال البلاغ <svg><use href="#send"/></svg></button>
 </div>
 </form>
 <button id="retry" hidden>إعادة تحميل المخيمات</button>
@@ -106,10 +113,12 @@
 <div id="org-dashboard" hidden>
 <div class="org-toolbar row"><div><h2 id="org-name">لوحة المؤسسة الإنسانية</h2><p id="org-profile"></p></div><div class="row"><button id="org-refresh"><svg><use href="#icon-refresh"/></svg>تحديث</button><button id="org-logout">تسجيل الخروج</button></div></div>
 <div id="org-metrics" class="org-metrics"></div>
+<div id="org-charts" class="org-charts"></div>
+<section class="panel stack" aria-labelledby="org-notifications-title"><h3 id="org-notifications-title">الإشعارات <span id="org-notification-count" class="chip">0</span></h3><div class="row"><button id="org-read-all" type="button">تحديد الكل كمقروء</button></div><div id="org-notifications"></div></section>
 <div class="org-columns">
-<section class="panel stack"><h2>بلاغات متاحة للاستلام</h2><div id="org-available"></div></section>
-<section class="panel stack"><h2>المهام المستلمة والنشطة</h2><div id="org-active"></div></section>
-<section class="panel stack"><h2>المهام المنجزة</h2><div id="org-resolved"></div></section>
+<section class="panel stack"><h2>الحوادث المتاحة للاستلام</h2><div id="org-available"></div></section>
+<section class="panel stack"><h2>الحوادث المستلمة أو المستلمة من مؤسسة أخرى</h2><div id="org-active"></div></section>
+<section class="panel stack"><h2>الحوادث المعالجة</h2><div id="org-resolved"></div></section>
 </div>
 </div>
 </section>

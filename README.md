@@ -2,6 +2,14 @@
 
 A cloud-based academic prototype for camp incident reporting and response coordination.
 
+## Current status — Phase 9 local review
+
+Phase 9 is implemented locally and is not deployed. The live Neon/Render application remains on the previously deployed schema and code; do not run migration `0003_phase9_intelligence`, seed, push, or deploy as part of local review. Migration 0003 passed on a fresh isolated SQLite database and a temporary PostgreSQL 16 container. The Docker image built and the app container passed `/api/ready` against that database. No Neon or Render state was changed.
+
+The current citizen form uses code-less intake, optional encrypted contact, context fields, and synthetic-only guidance. Legacy category values remain accepted by the API; the citizen UI hides the duplicate legacy `Water` and `Flood` options. Clustering and risk scoring are heuristic decision support. See [docs/phase9](docs/phase9/) and [PHASE_9_REPORT.md](PHASE_9_REPORT.md) for measured results and limits.
+
+Latest local checks: the suite excluding the two legacy `TestClient` modules passed 42/42; `node tests/metrics.cjs`, JavaScript syntax, Python compilation, and `git diff --check` passed. The legacy `TestClient` modules remain unverified because they hang under the current Windows/Python 3.14 setup. Browser review found the deployed site is still Phase 8; local browser smoke testing used synthetic data only. Do not enter real personal data.
+
 ## Run locally
 
 From the CrisisSync folder, with Python 3.11 or later:
@@ -37,7 +45,7 @@ Browser → FastAPI Docker web service on Render → Neon PostgreSQL. Local deve
 
 The API exposes POST and GET /api/incidents, GET/PUT/DELETE /api/incidents/{id}, login, team listing, and a limited public tracking endpoint. Coordinators can manage their camp's reports. Teams can advance only assigned work.
 
-## Phase 8A local container preparation
+## Historical Phase 8A local container preparation
 
 Docker and Docker Compose were used for local PostgreSQL preparation. The completed isolated Docker/PostgreSQL result is recorded below; it does not involve Render or the Neon production database.
 
@@ -55,7 +63,7 @@ The Compose PostgreSQL port is isolated on host port `5433`. Application port `8
 
 Production should set `APP_ENV=production`, `DATABASE_URL` with TLS, and `SESSION_SECRET`. `CORS_ALLOWED_ORIGINS` can remain empty because the UI and API are served from the same origin. Render provides HTTPS; the service worker requires HTTPS for PWA behavior.
 
-## Render deployment
+## Existing Render deployment (Phase 8)
 
 The root `render.yaml` defines the existing Dockerfile as one Frankfurt Free web service on branch `main`, with `/api/ready` as the health check. Connect the GitHub repository `zainahassouna74-cpu/CrisisSync` and create the Blueprint from the Render Dashboard. This file does not create a service until you approve the Blueprint in Render.
 
@@ -66,6 +74,8 @@ Set or confirm these service environment variables:
 | `APP_ENV` | `production` |
 | `DATABASE_URL` | Neon **pooled** PostgreSQL URL using the `psycopg` driver and `sslmode=require`; enter it as a secret in Render |
 | `SESSION_SECRET` | Random secret of at least 32 characters; Render Blueprint generates it |
+| `PII_ENCRYPTION_KEY` | Fresh Fernet key, stored only in Render's secret store |
+| `REPORTER_HASH_KEY` | Separate random HMAC key, stored only in Render's secret store |
 | `CORS_ALLOWED_ORIGINS` | Empty for same-origin UI and API |
 | `TRUST_PROXY_HEADERS` | `1` behind Render's trusted proxy |
 | `LOCAL_BACKUPS` | `0` |
@@ -140,6 +150,18 @@ Migration 0002 is for isolated temporary databases only under the current approv
 This is an academic prototype. Public deployment needs secure account provisioning, login and access-code rate limiting, operational logging, database migrations and a reviewed backup and recovery procedure. Public tracking references act as secrets and should be protected. Do not collect real personal data. The system does not replace emergency services.
 
 Course requirements and the proposal are in `docs/`.
+
+## Phase 9 local development (not deployed)
+
+The Phase 9 work extends the existing API and UI. Citizen intake can now be tested without a camp access code or resident-entered severity factors. Existing API callers and older incident categories remain accepted while the UI changes. The new database revision is `0003_phase9_intelligence`; it passed on isolated temporary SQLite and PostgreSQL 16. Do not run it on Neon until approved.
+
+Arabic classification and clustering use transparent normalization, domain rules, word/character similarity, same-camp/category/area/landmark checks, and a 72-hour window. These are heuristic decision-support features, not a trained ML system. Synthetic evaluation artifacts are under `docs/phase9/`.
+
+Optional contact values are encrypted with Fernet before storage. Contact intake fails closed unless `PII_ENCRYPTION_KEY` is configured. Set a separate random `REPORTER_HASH_KEY` for keyed deduplication. Store both only in the platform secret store; never place actual values in `.env.example`, Git, or screenshots. Offline IndexedDB intentionally omits names, phone numbers, and access codes. This academic deployment must not receive real personal data and is not an official emergency service.
+
+The Phase 9 code and schema are local only. Render and Neon remain on the Phase 8 deployment until review and explicit migration/deployment approval. The Blueprint now has auto deploy disabled and lists both Phase 9 secrets as unsynced required settings; no secret values are stored here.
+
+For release preflight, `python scripts/verify_neon_readonly.py` opens a masked local dialog and performs read-only target, TLS, revision, table, and count checks. It never migrates unless explicitly invoked with `--migrate --backup-ref <restore-point-id>` after owner approval. It does not seed data.
 
 
 ## Provisioning a separate deployment database

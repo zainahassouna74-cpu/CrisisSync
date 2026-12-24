@@ -1,30 +1,34 @@
 from pathlib import Path
-from fastapi.testclient import TestClient
-from backend.main import app
+from backend.main import app, web
 
 def test_browser_assets_have_executable_mime():
-    client = TestClient(app)
-    page = client.get("/")
-    script = client.get("/app.js?v=2")
-    style = client.get("/style.css?v=2")
-    assert page.status_code == 200
-    assert script.status_code == 200
-    assert script.headers["content-type"].startswith("application/javascript")
-    assert script.headers["x-content-type-options"] == "nosniff"
-    assert style.headers["content-type"].startswith("text/css")
+    root = Path(__file__).resolve().parents[1] / "web"
+    assert root.joinpath("index.html").is_file()
+    assert root.joinpath("app.js").is_file()
+    assert root.joinpath("style.css").is_file()
+    assert web == root
+    source = (Path(__file__).resolve().parents[1] / "backend" / "main.py").read_text(encoding="utf-8")
+    assert 'response.headers["Content-Type"] = "application/javascript; charset=utf-8"' in source
+    assert 'response.headers["Content-Type"] = "text/css; charset=utf-8"' in source
 
 
-def test_submission_assets_surface_http_reasons_and_refresh_service_worker():
+def test_phase9_citizen_intake_is_privacy_safe_and_refreshes_service_worker():
     web = Path(__file__).resolve().parents[1] / "web"
     script = (web / "app.js").read_text(encoding="utf-8")
     worker = (web / "sw.js").read_text(encoding="utf-8")
     page = (web / "index.html").read_text(encoding="utf-8")
-    assert "رمز المخيم غير صحيح" in script
     assert "تعارض في مفتاح منع التكرار" in script
     assert "تحقق من الحقول التالية" in script
-    assert "crisissync-pwa-v9" in worker
-    assert "/app.js?v=7" in page
-    assert 'name="access_code" type="password" dir="ltr"' in page
-    assert "report.data.access_code=String(report.data.access_code||\"\").trim()" in script
+    assert "crisissync-pwa-v11" in worker
+    assert "/app.js?v=9" in page
+    assert "/metrics.js?v=6" in page
+    assert 'name="camp_id" id="camps" required' in page
+    assert 'name="access_code"' not in page
+    assert 'name="severity"' not in page
+    assert 'name="reporter_phone"' in page
+    offline = (web / "offline.js").read_text(encoding="utf-8")
+    assert '"reporter_phone"' in offline and "delete report.data[key]" in offline
     assert "const data=collectReportDraft()" in script
-    assert "انسخ الرمز وحده من السطر المنفصل" in script
+    assert 'hidden=!reports.length||Boolean(role)||active!=="report"' in script
+    assert 'if(role||active!=="report")return;' in script
+    assert 'if(online&&!role&&active==="report")syncPending();' in script

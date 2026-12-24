@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 import os
@@ -22,11 +23,13 @@ from .database import Base, DATABASE_URL, engine, get_db
 from .models import (Camp, User, Incident, IncidentHistory, HumanitarianOrganization,
                      OrganizationUser, OrganizationCampAuthorization, OrganizationSpecialty,
                      CoordinationIncidentLink, DuplicateGroup, DuplicateGroupMember,
-                     DuplicateDecision, IncidentClaim, OrganizationTask, IdempotencyRequest, utc_now)
+                     DuplicateDecision, IncidentClaim, OrganizationTask, IdempotencyRequest,
+                     IncidentCluster, IncidentClusterMember, RiskScoreHistory, Notification, utc_now)
 from .security import DUMMY_HASH, verify_secret, issue_token, read_token
 from .guard import security_middleware, BodyLimitMiddleware, is_production
 from .backup import backup_sqlite
 from .duplicates import similarity, POSSIBLE_THRESHOLD, LIKELY_THRESHOLD
+from .nlp import assess_report, cluster_compatibility, distinct_reporter_key, dynamic_risk, normalize_arabic
 
 log = logging.getLogger("crisissync")
 
@@ -85,7 +88,8 @@ DB = Annotated[Session, Depends(get_db)]
 Level = Annotated[int, Field(ge=1, le=5)]
 Priority = Literal["Low", "Medium", "High", "Critical"]
 Status = Literal["Submitted", "Verified", "Assigned", "In Progress", "Resolved", "Closed", "Rejected"]
-Category = Literal["Flooding", "Sewage", "Waste", "Shelter", "Other"]
+Category = Literal["Flooding", "Sewage", "Waste", "Shelter", "WaterShortage", "WaterContamination",
+                   "FoodShortage", "MedicalSupplies", "HealthEnvironment", "Power", "Hygiene", "Other"]
 
 class Login(BaseModel):
     username: str = Field(min_length=1, max_length=100)
@@ -98,16 +102,22 @@ class Login(BaseModel):
 
 class Report(BaseModel):
     camp_id: int
-    access_code: str = Field(min_length=1, max_length=100)
+    access_code: str | None = Field(default=None, min_length=1, max_length=100)
     title: str = Field(min_length=3, max_length=200)
     description: str = Field(min_length=3, max_length=2000)
-    category: Category
-    severity: Level = 3
-    urgency: Level = 3
-    impact: Level = 3
-    vulnerability: Level = 3
-    escalation_risk: Level = 3
+    category: Category = "Other"
+    area: str | None = Field(default=None, max_length=120)
+    problem_location: str | None = Field(default=None, max_length=200)
+    occurred_at: datetime | None = None
+    reporter_name: str | None = Field(default=None, max_length=120)
+    reporter_phone: str | None = Field(default=None, max_length=40)
+    severity: Level | None = None
+    urgency: Level | None = None
+    impact: Level | None = None
+    vulnerability: Level | None = None
+    escalation_risk: Level | None = None
     immediate_danger: bool = False
+    website: str = Field(default="", max_length=200)
 
     @field_validator("access_code", mode="before")
     @classmethod
@@ -120,7 +130,7 @@ class Report(BaseModel):
                 return candidate
         return value
 
-    @field_validator("title", "description", mode="before")
+    @field_validator("title", "description", "area", "problem_location", "reporter_name", "reporter_phone", mode="before")
     @classmethod
     def _strip_text(cls, v):
         return v.strip() if isinstance(v, str) else v
@@ -149,6 +159,7 @@ class IncidentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
     tracking_id: str
+    reference_code: str | None = None
     title: str
     description: str
     category: str
@@ -164,6 +175,11 @@ class IncidentOut(BaseModel):
     approved_priority: str | None
     status: str
     assigned_to: int | None
+    area: str | None = None
+    problem_location: str | None = None
+    occurred_at: datetime | None = None
+    risk_score: int | None = None
+    risk_level: str | None = None
 
 class DuplicateReview(BaseModel):
     candidate_id: int
@@ -174,6 +190,15 @@ class DuplicateReview(BaseModel):
     @classmethod
     def _strip_reason(cls, v):
         return v.strip() if isinstance(v, str) else v
+
+
+class ClusterSplit(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+    @field_validator("reason", mode="before")
+    @classmethod
+    def _strip_split_reason(cls, value):
+        return value.strip() if isinstance(value, str) else value
 
 WEIGHTS = {"severity": 30, "urgency": 25, "impact": 20, "vulnerability": 15, "escalation_risk": 10}
 INACTIVE = ("Resolved", "Closed", "Rejected")
@@ -305,14 +330,27 @@ def coordination_id_for(db, incident):
     return coordination_id
 
 
+SPECIALTY_COMPATIBILITY = {
+    "WaterShortage": ("Sewage", "Flooding", "Other"),
+    "WaterContamination": ("Sewage", "Other"),
+    "FoodShortage": ("Other",), "MedicalSupplies": ("Other",),
+    "HealthEnvironment": ("Sewage", "Other"), "Power": ("Other",), "Hygiene": ("Sewage", "Other"),
+}
+
+
+def organization_specialty_matches(db, organization_id, category):
+    supported = (category,) + SPECIALTY_COMPATIBILITY.get(category, ())
+    return db.query(OrganizationSpecialty).filter(OrganizationSpecialty.organization_id == organization_id,
+        OrganizationSpecialty.category.in_(supported)).first() is not None
+
+
 def org_claim_allowed(db, organization, incident):
     if incident.status != "Verified" or incident.assigned_to is not None:
         return False, "البلاغ غير متاح للاستلام"
     if not db.query(OrganizationCampAuthorization).filter_by(
             organization_id=organization.id, camp_id=incident.camp_id).first():
         return False, "المؤسسة غير مخولة لهذا المخيم"
-    if not db.query(OrganizationSpecialty).filter_by(
-            organization_id=organization.id, category=incident.category).first():
+    if not organization_specialty_matches(db, organization.id, incident.category):
         return False, "الفئة خارج تخصص المؤسسة"
     return True, None
 
@@ -343,8 +381,7 @@ def org_dashboard(db: DB, user: UserDep):
         organization_id=organization.id).all()]
     claims = db.query(IncidentClaim).filter_by(organization_id=organization.id).all()
     claim_incident_ids = [claim.incident_id for claim in claims]
-    incidents = db.query(Incident).filter(Incident.camp_id.in_(camps),
-                                          Incident.category.in_(specialty_categories)).all()
+    incidents = db.query(Incident).filter(Incident.camp_id.in_(camps)).all()
     available = []
     active_claims = []
     resolved = []
@@ -419,12 +456,31 @@ def claim_incident(incident_id: int, db: DB, user: UserDep):
     task = OrganizationTask(claim_id=claim.id, incident_id=item.id,
                             organization_id=organization.id, status="Assigned")
     db.add(task)
+    if coordination_id.startswith("cluster-"):
+        cluster_id = coordination_id.removeprefix("cluster-")
+        if cluster_id.isdigit() and (cluster := db.get(IncidentCluster, int(cluster_id))):
+            cluster.organization_id = organization.id
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(409, "Incident or coordination ID already claimed")
     return {"claim_id": claim.id, "coordination_id": coordination_id}
+
+
+@app.post("/api/org/clusters/{cluster_id}/claim")
+def claim_cluster(cluster_id: int, db: DB, user: UserDep):
+    cluster = db.get(IncidentCluster, cluster_id)
+    if not cluster:
+        raise HTTPException(404, "Incident cluster not found")
+    org_cluster_access(db, user, cluster)
+    member = db.query(Incident).join(IncidentClusterMember,
+        IncidentClusterMember.incident_id == Incident.id).filter(
+        IncidentClusterMember.cluster_id == cluster.id, Incident.status == "Verified",
+        Incident.assigned_to.is_(None)).order_by(Incident.created_at).first()
+    if not member:
+        raise HTTPException(409, "Incident cluster has no reports")
+    return claim_incident(member.id, db, user)
 
 
 def organization_claim(db, claim_id, user):
@@ -452,8 +508,7 @@ def org_incident_detail(incident_id: int, db: DB, user: UserDep):
     if not db.query(OrganizationCampAuthorization).filter_by(
             organization_id=organization.id, camp_id=item.camp_id).first():
         raise HTTPException(404, "Incident not available to organization")
-    if not db.query(OrganizationSpecialty).filter_by(
-            organization_id=organization.id, category=item.category).first():
+    if not organization_specialty_matches(db, organization.id, item.category):
         raise HTTPException(404, "Incident not available to organization")
     camp = db.get(Camp, item.camp_id)
     return {
@@ -471,6 +526,202 @@ def org_incident_detail(incident_id: int, db: DB, user: UserDep):
     }
 
 
+def org_cluster_access(db, user, cluster):
+    organization, _ = organization_for_user(db, user)
+    camp_ok = db.query(OrganizationCampAuthorization).filter_by(
+        organization_id=organization.id, camp_id=cluster.camp_id).first()
+    if not camp_ok or not organization_specialty_matches(db, organization.id, cluster.category):
+        raise HTTPException(404, "Incident cluster not available to organization")
+    return organization
+
+
+@app.get("/api/org/clusters")
+def org_clusters(db: DB, user: UserDep):
+    organization, _ = organization_for_user(db, user)
+    camps = {row.camp_id for row in db.query(OrganizationCampAuthorization).filter_by(
+        organization_id=organization.id).all()}
+    specialties = {row.category for row in db.query(OrganizationSpecialty).filter_by(
+        organization_id=organization.id).all()}
+    clusters = db.query(IncidentCluster).filter(IncidentCluster.camp_id.in_(camps),
+        IncidentCluster.status != "Empty").order_by(
+        IncidentCluster.risk_score.desc(), IncidentCluster.last_report_at.desc()).all() if camps else []
+    result = []
+    for cluster in clusters:
+        if not organization_specialty_matches(db, organization.id, cluster.category):
+            continue
+        camp = db.get(Camp, cluster.camp_id)
+        members = db.query(Incident).join(IncidentClusterMember,
+            IncidentClusterMember.incident_id == Incident.id).filter(
+            IncidentClusterMember.cluster_id == cluster.id).order_by(Incident.created_at).all()
+        claim = db.query(IncidentClaim).filter_by(coordination_id=f"cluster-{cluster.id}").filter(
+            IncidentClaim.status.in_(["Active", "ReleaseRequested", "Resolved"])).first()
+        member = next((row for row in members if row.status == "Verified" and row.assigned_to is None),
+                      members[0] if members else None)
+        eligible = bool(member and org_claim_allowed(db, organization, member)[0])
+        result.append({"id": cluster.id, "incident_id": member.id if member else None,
+            "title": cluster.title, "category": cluster.category, "area": cluster.area,
+            "camp_id": cluster.camp_id, "camp_name": camp.name if camp else "",
+            "report_count": cluster.report_count, "distinct_reporters": cluster.distinct_reporters,
+            "risk_score": cluster.risk_score, "risk_level": cluster.risk_level,
+            "immediate_danger": cluster.immediate_danger,
+            "risk_explanation": json.loads(cluster.risk_explanation or "{}"), "status": cluster.status,
+            "first_report_at": cluster.first_report_at, "last_report_at": cluster.last_report_at,
+            "claim_id": claim.id if claim and claim.organization_id == organization.id else None,
+            "claimed_by_other": bool(claim and claim.organization_id != organization.id),
+            "eligible": eligible,
+            "claim_status": claim.status if claim and claim.organization_id == organization.id else None})
+    return result
+
+
+@app.get("/api/org/clusters/{cluster_id}/timeline")
+def org_cluster_timeline(cluster_id: int, db: DB, user: UserDep):
+    cluster = db.get(IncidentCluster, cluster_id)
+    if not cluster:
+        raise HTTPException(404, "Incident cluster not found")
+    org_cluster_access(db, user, cluster)
+    member_ids = [row.incident_id for row in db.query(IncidentClusterMember).filter_by(
+        cluster_id=cluster.id).all()]
+    events = [{"type": "report", "at": cluster.first_report_at, "label": "وصول أول بلاغ"}]
+    for event in db.query(IncidentHistory).filter(IncidentHistory.incident_id.in_(member_ids)).all() if member_ids else []:
+        if event.old_status != event.new_status:
+            events.append({"type": "status", "at": event.changed_at,
+                           "label": f"تغيرت الحالة إلى {event.new_status}"})
+    for incident in db.query(Incident).filter(Incident.id.in_(member_ids)).all() if member_ids else []:
+        if incident.created_at and incident.created_at != cluster.first_report_at:
+            events.append({"type": "report", "at": incident.created_at, "label": "وصل بلاغ مرتبط جديد"})
+    for risk in db.query(RiskScoreHistory).filter_by(cluster_id=cluster.id).all():
+        events.append({"type": "risk", "at": risk.changed_at,
+                       "label": f"درجة الخطورة {risk.score}/100 · {risk.level}"})
+    claim = db.query(IncidentClaim).filter_by(coordination_id=f"cluster-{cluster.id}").filter(
+        IncidentClaim.status.in_(["Active", "ReleaseRequested", "Resolved"])).first()
+    if claim:
+        events.append({"type": "claim", "at": claim.claimed_at, "label": "تم استلام الحادثة من مؤسسة"})
+    return sorted(events, key=lambda row: row["at"] or datetime.min)
+
+
+@app.get("/api/org/incidents/{incident_id}/contact")
+def org_incident_contact(incident_id: int, db: DB, user: UserDep):
+    organization, _ = organization_for_user(db, user)
+    item = db.get(Incident, incident_id)
+    if not item:
+        raise HTTPException(404, "Incident not found")
+    claim = db.query(IncidentClaim).filter_by(incident_id=item.id, organization_id=organization.id,
+        status="Active").first()
+    if not claim:
+        raise HTTPException(404, "Contact is available only to the active response owner")
+    return decrypt_reporter_contact(item)
+
+
+@app.get("/api/coordinator/incidents/{incident_id}/contact")
+def coordinator_incident_contact(incident_id: int, db: DB, user: UserDep):
+    if user.role != "coordinator":
+        raise HTTPException(403, "Coordinator required")
+    item = find_incident(db, incident_id, user)
+    return decrypt_reporter_contact(item)
+
+
+@app.get("/api/coordinator/clusters")
+def coordinator_clusters(db: DB, user: UserDep):
+    if user.role != "coordinator":
+        raise HTTPException(403, "Coordinator required")
+    rows = db.query(IncidentCluster).filter(IncidentCluster.camp_id == user.camp_id,
+        IncidentCluster.status != "Empty").order_by(
+        IncidentCluster.risk_score.desc(), IncidentCluster.last_report_at.desc()).all()
+    return [{"id": row.id, "title": row.title, "category": row.category, "area": row.area,
+        "report_count": row.report_count, "distinct_reporters": row.distinct_reporters,
+        "risk_score": row.risk_score, "risk_level": row.risk_level,
+        "immediate_danger": row.immediate_danger, "risk_explanation": json.loads(row.risk_explanation or "{}"),
+        "members": [member.incident_id for member in db.query(IncidentClusterMember).filter_by(cluster_id=row.id).all()]}
+        for row in rows]
+
+
+@app.get("/api/coordinator/clusters/{cluster_id}/timeline")
+def coordinator_cluster_timeline(cluster_id: int, db: DB, user: UserDep):
+    if user.role != "coordinator":
+        raise HTTPException(403, "Coordinator required")
+    cluster = db.get(IncidentCluster, cluster_id)
+    if not cluster or cluster.camp_id != user.camp_id:
+        raise HTTPException(404, "Incident cluster not found")
+    rows = db.query(RiskScoreHistory).filter_by(cluster_id=cluster_id).order_by(RiskScoreHistory.changed_at).all()
+    return [{"score": row.score, "level": row.level, "changed_at": row.changed_at} for row in rows]
+
+
+def decrypt_reporter_contact(item):
+    if not item.reporter_name_enc and not item.reporter_phone_enc:
+        return {"name": None, "phone": None}
+    try:
+        from cryptography.fernet import Fernet
+        cipher = Fernet(os.getenv("PII_ENCRYPTION_KEY", "").encode("ascii"))
+        return {"name": cipher.decrypt(item.reporter_name_enc.encode()).decode() if item.reporter_name_enc else None,
+                "phone": cipher.decrypt(item.reporter_phone_enc.encode()).decode() if item.reporter_phone_enc else None}
+    except Exception:
+        raise HTTPException(503, "بيانات التواصل غير متاحة بأمان.")
+
+
+@app.get("/api/notifications")
+def notifications(db: DB, user: UserDep):
+    rows = db.query(Notification).filter_by(user_id=user.id).order_by(Notification.created_at.desc()).limit(50).all()
+    return {"unread": sum(row.read_at is None for row in rows), "items": [
+        {"id": row.id, "type": row.event_type, "title": row.title, "body": row.body,
+         "incident_id": row.incident_id, "cluster_id": row.cluster_id,
+         "created_at": row.created_at, "read": row.read_at is not None} for row in rows]}
+
+
+@app.post("/api/notifications/{notification_id}/read")
+def mark_notification_read(notification_id: int, db: DB, user: UserDep):
+    row = db.get(Notification, notification_id)
+    if not row or row.user_id != user.id:
+        raise HTTPException(404, "Notification not found")
+    row.read_at = row.read_at or utc_now()
+    db.commit()
+    return {"id": row.id, "read": True}
+
+
+@app.post("/api/notifications/read-all")
+def mark_all_notifications_read(db: DB, user: UserDep):
+    db.query(Notification).filter_by(user_id=user.id, read_at=None).update({Notification.read_at: utc_now()})
+    db.commit()
+    return {"read": True}
+
+
+@app.post("/api/coordinator/clusters/{cluster_id}/split/{incident_id}")
+def split_cluster_member(cluster_id: int, incident_id: int, data: ClusterSplit, db: DB, user: UserDep):
+    if user.role != "coordinator":
+        raise HTTPException(403, "Coordinator required")
+    cluster = db.get(IncidentCluster, cluster_id)
+    item = find_incident(db, incident_id, user)
+    member = db.query(IncidentClusterMember).filter_by(cluster_id=cluster_id, incident_id=incident_id).first()
+    if not cluster or cluster.camp_id != user.camp_id or not member:
+        raise HTTPException(404, "Cluster member not found")
+    active_claim = db.query(IncidentClaim).filter_by(coordination_id=f"cluster-{cluster_id}").filter(
+        IncidentClaim.status.in_(["Active", "ReleaseRequested"])).first()
+    if active_claim:
+        raise HTTPException(409, "Release or reassign the active response before splitting this cluster")
+    db.delete(member)
+    db.flush()
+    recalculate_cluster(db, cluster)
+    new_cluster = IncidentCluster(camp_id=item.camp_id, title=item.title, category=item.category,
+        area=item.area or item.problem_location or "غير محددة", status="Open",
+        first_report_at=item.created_at, last_report_at=item.created_at,
+        report_count=1, distinct_reporters=1 if item.reporter_key else 0,
+        risk_score=item.risk_score or 0, risk_level=item.risk_level or "Low",
+        immediate_danger=item.immediate_danger, risk_explanation=item.risk_explanation or "{}",
+        created_at=utc_now(), updated_at=utc_now())
+    db.add(new_cluster)
+    db.flush()
+    db.add(IncidentClusterMember(cluster_id=new_cluster.id, incident_id=item.id,
+        linked_by="coordinator", similarity=0, linked_at=utc_now()))
+    link = db.query(CoordinationIncidentLink).filter_by(incident_id=item.id).first()
+    if link:
+        link.coordination_id = f"cluster-{new_cluster.id}"
+    else:
+        db.add(CoordinationIncidentLink(incident_id=item.id, coordination_id=f"cluster-{new_cluster.id}"))
+    db.add(IncidentHistory(incident_id=item.id, changed_by=user.id, old_status=item.status,
+        new_status=item.status, notes=f"Cluster split: {cluster_id} -> {new_cluster.id} | {data.reason}"))
+    db.commit()
+    return {"cluster_id": new_cluster.id, "incident_id": item.id}
+
+
 @app.post("/api/org/claims/{claim_id}/start")
 def start_org_task(claim_id: int, db: DB, user: UserDep):
     _, claim = organization_claim(db, claim_id, user)
@@ -482,6 +733,10 @@ def start_org_task(claim_id: int, db: DB, user: UserDep):
     task.status = "In Progress"
     task.started_at = task.started_at or utc_now()
     incident = db.get(Incident, claim.incident_id)
+    if claim.coordination_id.startswith("cluster-"):
+        cluster_id = claim.coordination_id.removeprefix("cluster-")
+        if cluster_id.isdigit() and (cluster := db.get(IncidentCluster, int(cluster_id))):
+            cluster.status = "In Progress"
     if incident and incident.status == "Verified":
         old_status = incident.status
         incident.status = "In Progress"
@@ -499,6 +754,10 @@ def resolve_org_task(claim_id: int, db: DB, user: UserDep):
     task.status = "Resolved"
     task.resolved_at = utc_now()
     claim.status = "Resolved"
+    if claim.coordination_id.startswith("cluster-"):
+        cluster_id = claim.coordination_id.removeprefix("cluster-")
+        if cluster_id.isdigit() and (cluster := db.get(IncidentCluster, int(cluster_id))):
+            cluster.status = "Resolved"
     incident = db.get(Incident, claim.incident_id)
     if incident and incident.status != "Resolved":
         old_status = incident.status
@@ -532,18 +791,175 @@ def approve_org_release(claim_id: int, db: DB, user: UserDep):
         raise HTTPException(404, "Release request not found")
     claim.status = "Released"
     claim.released_at = utc_now()
+    if claim.coordination_id.startswith("cluster-"):
+        cluster_id = claim.coordination_id.removeprefix("cluster-")
+        if cluster_id.isdigit() and (cluster := db.get(IncidentCluster, int(cluster_id))):
+            cluster.organization_id = None
+            cluster.status = "Open"
     db.commit()
     return {"claim_id": claim_id, "status": "Released"}
 
 def report_payload_hash(data: Report):
-    payload = data.model_dump(exclude={"access_code"})
+    payload = data.model_dump(mode="json", exclude={"access_code", "website", "reporter_name", "reporter_phone"})
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def incident_matches_payload(item, data: Report):
-    payload = data.model_dump(exclude={"access_code"})
-    return all(getattr(item, key) == value for key, value in payload.items())
+    payload = data.model_dump(exclude={"access_code", "website", "reporter_name", "reporter_phone"})
+    return all(getattr(item, key, None) == value for key, value in payload.items())
+
+
+def build_incident(data: Report, *, legacy: bool):
+    if data.website.strip():
+        raise HTTPException(400, "تعذر قبول البلاغ.")
+    values = data.model_dump(exclude={"access_code", "website", "reporter_name", "reporter_phone"})
+    analysis = assess_report(data.title, data.description, data.category)
+    if not legacy:
+        values.update({key: analysis[key] for key in
+                       ("severity", "urgency", "impact", "vulnerability", "escalation_risk", "immediate_danger")})
+        if values["category"] == "Other" and analysis["category"] != "Other":
+            values["category"] = analysis["category"]
+    else:
+        for key in ("severity", "urgency", "impact", "vulnerability", "escalation_risk"):
+            values[key] = values[key] or 3
+    name, phone = data.reporter_name, data.reporter_phone
+    if name or phone:
+        key = os.getenv("PII_ENCRYPTION_KEY", "")
+        try:
+            from cryptography.fernet import Fernet
+            cipher = Fernet(key.encode("ascii"))
+            values["reporter_name_enc"] = cipher.encrypt(name.encode()).decode() if name else None
+            values["reporter_phone_enc"] = cipher.encrypt(phone.encode()).decode() if phone else None
+        except (ValueError, UnicodeError, ImportError) as exc:
+            # Log only the exception class. Never include the configured key or contact data.
+            log.error("Reporter contact encryption unavailable (%s)", type(exc).__name__)
+            raise HTTPException(503, "ميزة بيانات التواصل غير مهيأة للحفظ الآمن.")
+        hmac_key = os.getenv("REPORTER_HASH_KEY", key)
+        values["reporter_key"] = distinct_reporter_key(phone, secret=hmac_key)
+    values.update(priority_score=0, suggested_priority="Low", status="Submitted",
+                  tracking_id=secrets.token_urlsafe(32))
+    baseline_risk = dynamic_risk(severity=values["severity"], urgency=values["urgency"],
+        distinct_reporters=0, impact=values["impact"], continuity=1,
+        immediate_danger=values["immediate_danger"])
+    values.update(risk_score=baseline_risk["score"], risk_level=baseline_risk["level"],
+                  risk_explanation=json.dumps(baseline_risk, ensure_ascii=False))
+    item = Incident(**values)
+    item.priority_score, item.suggested_priority = priority(item)
+    return item
+
+
+def _report_text(item):
+    return f"{item.title} {item.description}"
+
+
+def update_incident_cluster(db, item, user=None):
+    """Link only same-camp/category/normalized-area reports within 72h and text threshold."""
+    report_time = item.created_at or utc_now()
+    event_time = item.occurred_at or report_time
+    area = normalize_arabic(item.area or item.problem_location or "")
+    selected, selected_score = None, 0.0
+    candidates = db.query(IncidentCluster).filter_by(camp_id=item.camp_id, category=item.category).order_by(
+        IncidentCluster.last_report_at.desc()).limit(100).all()
+    for candidate in candidates:
+        if normalize_arabic(candidate.area) != area or not area:
+            continue
+        member = db.query(Incident).join(IncidentClusterMember,
+            IncidentClusterMember.incident_id == Incident.id).filter(
+            IncidentClusterMember.cluster_id == candidate.id).order_by(Incident.created_at).first()
+        if not member:
+            continue
+        match = cluster_compatibility(camp_id=item.camp_id, other_camp_id=member.camp_id,
+            category=item.category, other_category=member.category, area=item.area or item.problem_location or "",
+            other_area=member.area or member.problem_location or "", text=_report_text(item),
+            other_text=_report_text(member), occurred_at=event_time,
+            other_occurred_at=member.occurred_at or member.created_at,
+            problem_location=item.problem_location, other_problem_location=member.problem_location)
+        if match["eligible"] and match["text_similarity"] > selected_score:
+            selected, selected_score = candidate, match["text_similarity"]
+    created_cluster = selected is None
+    if selected is None:
+        selected = IncidentCluster(camp_id=item.camp_id, title=item.title, category=item.category,
+            area=item.area or item.problem_location or "غير محددة", status="Open",
+            first_report_at=report_time, last_report_at=report_time, report_count=0, distinct_reporters=0,
+            created_at=utc_now(), updated_at=utc_now())
+        db.add(selected)
+        db.flush()
+    existing = db.query(IncidentClusterMember).filter_by(incident_id=item.id).first()
+    if not existing:
+        db.add(IncidentClusterMember(cluster_id=selected.id, incident_id=item.id,
+                                     linked_by="system", similarity=selected_score or 1.0))
+        selected.report_count += 1
+    selected.last_report_at = report_time
+    if item.immediate_danger:
+        selected.immediate_danger = True
+    members = db.query(Incident).join(IncidentClusterMember,
+        IncidentClusterMember.incident_id == Incident.id).filter(
+        IncidentClusterMember.cluster_id == selected.id).all()
+    reporter_keys = {member.reporter_key for member in members if member.reporter_key}
+    selected.distinct_reporters = len(reporter_keys)
+    assessment = dynamic_risk(severity=max((m.severity for m in members), default=3),
+        urgency=max((m.urgency for m in members), default=3), distinct_reporters=len(reporter_keys),
+        impact=max((m.impact for m in members), default=3),
+        continuity=min(5, 1 + max(0, len(members) - 1) // 3), immediate_danger=selected.immediate_danger)
+    old_score, old_level = selected.risk_score, selected.risk_level
+    selected.risk_score, selected.risk_level = assessment["score"], assessment["level"]
+    selected.risk_explanation = json.dumps(assessment, ensure_ascii=False)
+    selected.updated_at = utc_now()
+    coordination_id = f"cluster-{selected.id}"
+    link = db.query(CoordinationIncidentLink).filter_by(incident_id=item.id).first()
+    if link:
+        link.coordination_id = coordination_id
+    else:
+        db.add(CoordinationIncidentLink(incident_id=item.id, coordination_id=coordination_id))
+    if created_cluster or old_score != selected.risk_score or old_level != selected.risk_level:
+        db.add(RiskScoreHistory(cluster_id=selected.id, score=selected.risk_score,
+            level=selected.risk_level, explanation=selected.risk_explanation, changed_at=utc_now()))
+    db.flush()
+    # Persist one scoped, deduplicated notification per relevant organization account.
+    org_ids = [row.organization_id for row in db.query(OrganizationCampAuthorization).filter_by(
+        camp_id=item.camp_id).all()]
+    for org_id in org_ids:
+        if not organization_specialty_matches(db, org_id, item.category):
+            continue
+        users = db.query(OrganizationUser).filter_by(organization_id=org_id, active=True).all()
+        for membership in users:
+            kind = "risk_escalated" if old_score and selected.risk_score >= old_score + 15 else "new_report"
+            dedupe = f"{kind}:{selected.id}:{item.id}:{membership.user_id}"
+            if not db.query(Notification).filter_by(dedupe_key=dedupe).first():
+                db.add(Notification(user_id=membership.user_id, incident_id=item.id, cluster_id=selected.id,
+                    event_type=kind, title="تحديث حادثة ضمن اختصاص مؤسستكم",
+                    body=f"{item.category} · درجة الخطورة {selected.risk_score}/100",
+                    dedupe_key=dedupe, created_at=utc_now()))
+    return selected
+
+
+def recalculate_cluster(db, cluster):
+    members = db.query(Incident).join(IncidentClusterMember,
+        IncidentClusterMember.incident_id == Incident.id).filter(
+        IncidentClusterMember.cluster_id == cluster.id).all()
+    previous_score, previous_level = cluster.risk_score, cluster.risk_level
+    cluster.report_count = len(members)
+    cluster.distinct_reporters = len({item.reporter_key for item in members if item.reporter_key})
+    cluster.immediate_danger = any(item.immediate_danger for item in members)
+    if not members:
+        cluster.status = "Empty"
+        cluster.risk_score, cluster.risk_level = 0, "Low"
+        cluster.risk_explanation = "{}"
+    else:
+        times = [item.created_at for item in members]
+        cluster.first_report_at, cluster.last_report_at = min(times), max(times)
+        assessment = dynamic_risk(severity=max(item.severity for item in members),
+            urgency=max(item.urgency for item in members), distinct_reporters=cluster.distinct_reporters,
+            impact=max(item.impact for item in members),
+            continuity=min(5, 1 + max(0, len(members) - 1) // 3), immediate_danger=cluster.immediate_danger)
+        cluster.risk_score, cluster.risk_level = assessment["score"], assessment["level"]
+        cluster.risk_explanation = json.dumps(assessment, ensure_ascii=False)
+    cluster.updated_at = utc_now()
+    if previous_score != cluster.risk_score or previous_level != cluster.risk_level:
+        db.add(RiskScoreHistory(cluster_id=cluster.id, score=cluster.risk_score,
+            level=cluster.risk_level, explanation=cluster.risk_explanation, changed_at=utc_now()))
+    db.flush()
 
 
 @app.post("/api/incidents", response_model=IncidentOut, status_code=201)
@@ -551,18 +967,19 @@ def create(data: Report, db: DB,
            idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
     camp = db.get(Camp, data.camp_id)
     if not camp:
-        verify_secret(data.access_code, DUMMY_HASH)
+        verify_secret(data.access_code or "", DUMMY_HASH)
         raise HTTPException(403, "Invalid camp access code")
-    if not verify_secret(data.access_code, camp.access_code_hash):
+    if data.access_code is not None and not verify_secret(data.access_code, camp.access_code_hash):
         raise HTTPException(403, "Invalid camp access code")
+    if data.website.strip():
+        raise HTTPException(400, "تعذر قبول البلاغ.")
 
     if not idempotency_key:
-        item = Incident(**data.model_dump(exclude={"access_code"}), priority_score=0,
-                        suggested_priority="Low", status="Submitted",
-                        tracking_id=secrets.token_urlsafe(32))
-        item.priority_score, item.suggested_priority = priority(item)
+        item = build_incident(data, legacy=data.access_code is not None)
         db.add(item)
         db.flush()
+        item.reference_code = f"CS-{item.created_at:%Y}-{item.id:06d}"
+        update_incident_cluster(db, item)
         history(db, item, None, None)
         db.commit()
         db.refresh(item)
@@ -612,12 +1029,11 @@ def create(data: Report, db: DB,
                 return item
         raise HTTPException(409, "Idempotency request is in progress")
 
-    item = Incident(**data.model_dump(exclude={"access_code"}), priority_score=0,
-                    suggested_priority="Low", status="Submitted",
-                    tracking_id=secrets.token_urlsafe(32))
-    item.priority_score, item.suggested_priority = priority(item)
+    item = build_incident(data, legacy=data.access_code is not None)
     db.add(item)
     db.flush()
+    item.reference_code = f"CS-{item.created_at:%Y}-{item.id:06d}"
+    update_incident_cluster(db, item)
     history(db, item, None, None)
     request_record.incident_id = item.id
     request_record.status = "Succeeded"
@@ -889,8 +1305,28 @@ def update(incident_id: int, data: Edit, db: DB, user: UserDep):
     if not values:
         raise HTTPException(422, "No valid fields provided for update")
     previous = item.approved_priority
+    previous_category = item.category
+    if values.get("category") and values["category"] != item.category:
+        if not notes or not notes.strip():
+            raise HTTPException(422, "تصحيح نوع البلاغ يتطلب سببًا للمراجعة")
+        notes = f"Category: {item.category} -> {values['category']} | {notes.strip()}"
     for key, value in values.items():
         setattr(item, key, value)
+    if "category" in values and item.category != previous_category:
+        membership = db.query(IncidentClusterMember).filter_by(incident_id=item.id).first()
+        if membership:
+            cluster = db.get(IncidentCluster, membership.cluster_id)
+            active_claim = db.query(IncidentClaim).filter_by(coordination_id=f"cluster-{cluster.id}").filter(
+                IncidentClaim.status.in_(["Active", "ReleaseRequested"])).first() if cluster else None
+            if active_claim:
+                raise HTTPException(409, "Release or reassign the active response before changing cluster category")
+            if cluster:
+                db.delete(membership)
+                db.flush()
+                recalculate_cluster(db, cluster)
+            else:
+                db.delete(membership)
+        update_incident_cluster(db, item, user)
     item.priority_score, item.suggested_priority = priority(item)
     if "approved_priority" in values:
         baseline = previous or item.suggested_priority
@@ -899,6 +1335,20 @@ def update(incident_id: int, data: Edit, db: DB, user: UserDep):
                 raise HTTPException(422, "Priority change requires a reason")
             notes = f"Priority: {baseline} -> {item.approved_priority} | {notes}"
     history(db, item, user.id, old, notes)
+    if "status" in values and item.status != old:
+        link = db.query(CoordinationIncidentLink).filter_by(incident_id=item.id).first()
+        if link:
+            org_ids = [claim.organization_id for claim in db.query(IncidentClaim).filter_by(
+                coordination_id=link.coordination_id, status="Active").all()]
+        else:
+            org_ids = []
+        for org_id in set(org_ids):
+            for membership in db.query(OrganizationUser).filter_by(organization_id=org_id, active=True).all():
+                key = f"status:{item.id}:{item.status}:{membership.user_id}"
+                if not db.query(Notification).filter_by(dedupe_key=key).first():
+                    db.add(Notification(user_id=membership.user_id, incident_id=item.id,
+                        event_type="status_changed", title="تحديث حالة الحادثة",
+                        body=f"الحالة الجديدة: {item.status}", dedupe_key=key, created_at=utc_now()))
     db.commit()
     db.refresh(item)
     return item

@@ -43,7 +43,7 @@ def _rate_bucket(path: str, method: str) -> tuple[str, int]:
     if norm == "/api/login" and method == "POST":
         return "login", 10
     if norm == "/api/incidents" and method == "POST":
-        return "report", 30
+        return "report", 8
     if norm.startswith("/api/track/"):
         return "track", 30
     if method in {"POST", "PUT", "PATCH", "DELETE"}:
