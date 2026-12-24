@@ -56,6 +56,26 @@ def test_public_intake_without_camp_code_generates_scored_cluster_and_notificati
     assert notice.user_id == db.query(User).filter_by(username="phase9-org").one().id
 
 
+def test_requested_garbage_near_waterpoint_examples_form_one_cluster(db):
+    reports = [
+        intake(title="تراكمت النفايات بجانب نقطة توزيع المياه في المنطقة الشمالية من مخيم جباليا",
+               description="تراكمت النفايات بجانب نقطة توزيع المياه في المنطقة الشمالية.",
+               problem_location="نقطة توزيع المياه"),
+        intake(title="يوجد زبالة كثيرة قرب نقطة المياه في المنطقة الشمالية",
+               description="يوجد زبالة كثيرة قرب نقطة المياه في المنطقة الشمالية.",
+               problem_location="نقطة المياه"),
+        intake(title="انتشار الروائح الكريهة والحشرات بسبب القمامة قرب نقطة المياه",
+               description="انتشار الروائح الكريهة والحشرات بسبب القمامة قرب نقطة المياه.",
+               problem_location="نقطة المياه"),
+    ]
+    for index, report in enumerate(reports, start=20):
+        main.create(report, db, f"phase9-waterpoint-example-{index:04d}")
+    cluster = db.query(IncidentCluster).one()
+    assert cluster.report_count == 3
+    assert db.query(Incident).count() == 3
+    assert db.query(IncidentClusterMember).filter_by(cluster_id=cluster.id).count() == 3
+
+
 def test_contact_is_encrypted_and_repeated_phone_does_not_inflate_distinct_count(db):
     first = main.create(intake(reporter_name="اسم اصطناعي", reporter_phone="+970599000000"),
                         db, "phase9-key-000000000002")
@@ -63,10 +83,38 @@ def test_contact_is_encrypted_and_repeated_phone_does_not_inflate_distinct_count
         reporter_phone="+970 599-000-000"), db, "phase9-key-000000000003")
     assert first.reporter_name_enc != "اسم اصطناعي"
     assert first.reporter_phone_enc != "+970599000000"
-    assert main.decrypt_reporter_contact(first) == {"name": "اسم اصطناعي", "phone": "+970599000000"}
+    assert main.decrypt_reporter_contact(first) == {
+        "name": "اسم اصطناعي", "phone": "+970599000000", "demo_id": None, "residence_area": None}
     cluster = db.query(IncidentCluster).one()
     assert cluster.report_count == 2
     assert cluster.distinct_reporters == 1
+
+
+def test_demo_identifier_and_home_area_are_encrypted_and_keyed_without_raw_storage(db):
+    first = main.create(intake(reporter_demo_id="DEMO-CITIZEN-001",
+                               reporter_residence_area="شمال المنطقة"),
+                        db, "phase9-demo-id-0000000001")
+    second = main.create(intake(title="تراكم نفايات عند المدخل",
+                                reporter_demo_id="demo citizen 001",
+                                reporter_residence_area="شمال المنطقة"),
+                         db, "phase9-demo-id-0000000002")
+    assert first.reporter_demo_id_enc != "DEMO-CITIZEN-001"
+    assert first.reporter_residence_area_enc != "شمال المنطقة"
+    assert main.decrypt_reporter_contact(first) == {
+        "name": None, "phone": None, "demo_id": "DEMO-CITIZEN-001",
+        "residence_area": "شمال المنطقة"}
+    cluster = db.query(IncidentCluster).one()
+    assert cluster.distinct_reporters == 1
+    assert first.reporter_key == second.reporter_key
+
+
+def test_reporter_identifier_requires_separate_hmac_key(db, monkeypatch):
+    monkeypatch.delenv("REPORTER_HASH_KEY", raising=False)
+    with pytest.raises(HTTPException) as exc:
+        main.create(intake(reporter_demo_id="DEMO-CITIZEN-002"),
+                    db, "phase9-no-hmac-key-00001")
+    assert exc.value.status_code == 503
+    assert db.query(Incident).count() == 0
 
 
 def test_honeypot_rejects_without_saving_a_report(db):

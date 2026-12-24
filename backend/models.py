@@ -47,6 +47,8 @@ class Incident(Base):
     occurred_at = Column(DateTime)
     reporter_name_enc = Column(Text)
     reporter_phone_enc = Column(Text)
+    reporter_demo_id_enc = Column(Text)
+    reporter_residence_area_enc = Column(Text)
     reporter_key = Column(String(64), index=True)
     risk_score = Column(Integer)
     risk_level = Column(String(20))

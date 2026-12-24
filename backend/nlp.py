@@ -106,8 +106,12 @@ def cluster_compatibility(*, camp_id: int, other_camp_id: int, category: str,
     same_camp = camp_id == other_camp_id
     same_category = category == other_category
     same_area = bool(normalize_arabic(area)) and normalize_arabic(area) == normalize_arabic(other_area)
+    location_similarity = 0.0
     if problem_location and other_problem_location:
-        same_location = normalize_arabic(problem_location) == normalize_arabic(other_problem_location)
+        left_location = normalize_arabic(problem_location)
+        right_location = normalize_arabic(other_problem_location)
+        location_similarity = text_similarity(left_location, right_location)
+        same_location = left_location == right_location or location_similarity >= .50
     else:
         same_location = True  # older reports have no separate landmark field
     left = occurred_at.replace(tzinfo=None) if occurred_at.tzinfo else occurred_at
@@ -117,17 +121,28 @@ def cluster_compatibility(*, camp_id: int, other_camp_id: int, category: str,
     accepted = same_camp and same_category and same_area and same_location and hours <= 72 and similarity >= threshold
     return {"eligible": accepted, "same_camp": same_camp, "same_category": same_category,
             "same_area": same_area, "same_problem_location": same_location, "hours_apart": round(hours, 1),
-            "text_similarity": similarity,
+            "location_similarity": round(location_similarity, 4), "text_similarity": similarity,
             "reasons": [label for ok, label in ((same_camp, "المخيم نفسه"), (same_category, "نوع المشكلة نفسه"),
                       (same_area, "المنطقة نفسها"), (same_location, "معلم المشكلة متوافق"), (hours <= 72, "الفترة متقاربة"),
                       (similarity >= threshold, "تشابه وصفي كافٍ")) if ok]}
 
 
-def distinct_reporter_key(phone: str | None, *, secret: str) -> str | None:
-    """Return an opaque keyed identifier; never use raw contact in analytics."""
-    normalized = re.sub(r"[^0-9+]", "", phone or "")
-    if not normalized:
-        return None
+def distinct_reporter_key(identifier: str | None, *, secret: str, kind: str = "phone") -> str | None:
+    """HMAC an optional phone or synthetic reporter ID for deduplication."""
+    if kind == "phone":
+        phone = re.sub(r"[^0-9+]", "", identifier or "")
+        if not phone:
+            return None
+        normalized = "phone:" + phone
+    elif kind == "demo_id":
+        demo_id = normalize_arabic(identifier)
+        if not demo_id:
+            return None
+        normalized = "demo:" + demo_id
+    else:
+        raise ValueError("Unsupported reporter identifier kind.")
+    if not secret:
+        raise ValueError("A separate reporter HMAC key is required.")
     return hmac.new(secret.encode(), normalized.encode(), hashlib.sha256).hexdigest()
 
 

@@ -20,6 +20,8 @@ def upgrade():
     op.add_column("incidents", sa.Column("occurred_at", sa.DateTime(), nullable=True))
     op.add_column("incidents", sa.Column("reporter_name_enc", sa.Text(), nullable=True))
     op.add_column("incidents", sa.Column("reporter_phone_enc", sa.Text(), nullable=True))
+    op.add_column("incidents", sa.Column("reporter_demo_id_enc", sa.Text(), nullable=True))
+    op.add_column("incidents", sa.Column("reporter_residence_area_enc", sa.Text(), nullable=True))
     op.add_column("incidents", sa.Column("reporter_key", sa.String(64), nullable=True))
     op.create_index("ix_incidents_reporter_key", "incidents", ["reporter_key"])
     op.add_column("incidents", sa.Column("risk_score", sa.Integer(), nullable=True))
@@ -92,6 +94,7 @@ def downgrade():
     op.drop_index("ix_incidents_reporter_key", table_name="incidents")
     op.drop_index("ix_incidents_reference_code", table_name="incidents")
     op.drop_column("incidents", "reference_code")
-    for column in ("risk_explanation", "risk_level", "risk_score", "reporter_key", "reporter_phone_enc",
+    for column in ("risk_explanation", "risk_level", "risk_score", "reporter_key",
+                   "reporter_residence_area_enc", "reporter_demo_id_enc", "reporter_phone_enc",
                    "reporter_name_enc", "occurred_at", "problem_location", "area"):
         op.drop_column("incidents", column)

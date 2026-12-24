@@ -7,14 +7,14 @@
 - `POST /api/org/clusters/{id}/claim`: claims a verified, eligible member with the existing atomic claim constraints.
 - `GET /api/org/clusters/{id}/timeline`: returns safe status/risk/claim events without history notes or staff ids.
 - `GET /api/notifications`, `POST /api/notifications/{id}/read`, `POST /api/notifications/read-all`: account-scoped notification operations.
-- Contact is separate: `/api/org/incidents/{id}/contact` requires the organization's active claim; `/api/coordinator/incidents/{id}/contact` requires coordinator authorization for that camp.
+- Contact is separate: `/api/org/incidents/{id}/contact` requires the organization's active claim; `/api/coordinator/incidents/{id}/contact` requires coordinator authorization for that camp. Successful contact reads write a status-neutral `incident_history` audit event with the account id and no contact values.
 - `POST /api/coordinator/clusters/{cluster_id}/split/{incident_id}` detaches a wrongly linked report while retaining the report and its history; a reason is required and logged. Category corrections also require a reason.
 
 ## Personal data handling
 
-Contact fields are optional. If supplied, they are Fernet-encrypted before database persistence. The service fails closed if `PII_ENCRYPTION_KEY` is absent or malformed. `REPORTER_HASH_KEY` is a distinct HMAC secret; if omitted, the encryption key is used as a compatibility default. Production should set both as separate secrets before enabling real contact collection. No real-person data should be submitted to this academic instance.
+Contact fields are optional. Name, phone, synthetic citizen identifier, and broad residential area are Fernet-encrypted before database persistence. Report area and problem landmark remain separate, non-personal context fields. The service fails closed if `PII_ENCRYPTION_KEY` is absent or malformed. A phone or synthetic identifier also requires a separately configured `REPORTER_HASH_KEY`; the encryption key is never reused for reporter HMAC. No real-person data should be submitted to this academic instance.
 
-Offline drafts explicitly drop contact name, phone, and camp access code before writing IndexedDB. API responses are no-store and Service Worker API caching is disabled. Tracking references remain bearer-like secrets and are shown only to the submitting browser or whoever has the reference.
+Offline drafts explicitly drop name, phone, synthetic identifier, residential area, and camp access code before writing IndexedDB. API responses are no-store and Service Worker API caching is disabled. Tracking references remain bearer-like secrets and are shown only to the submitting browser or whoever has the reference.
 
 ## Operational boundary
 

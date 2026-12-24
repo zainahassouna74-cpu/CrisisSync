@@ -31,7 +31,7 @@
     // PII, access credentials, and risk judgements are never kept in IndexedDB.
     if (report?.data) {
       report = { ...report, data: { ...report.data } };
-      for (const key of ["reporter_name", "reporter_phone", "access_code"]) delete report.data[key];
+      for (const key of ["reporter_name", "reporter_phone", "reporter_demo_id", "reporter_residence_area", "access_code"]) delete report.data[key];
     }
     const db = await openDb();
     await tx(db, "readwrite", store => store.put(report));
@@ -48,7 +48,7 @@
     db.close();
     return reports.map(report => {
       const data = { ...(report.data || {}) };
-      for (const key of ["reporter_name", "reporter_phone", "access_code"]) delete data[key];
+      for (const key of ["reporter_name", "reporter_phone", "reporter_demo_id", "reporter_residence_area", "access_code"]) delete data[key];
       return { ...report, data };
     });
   }

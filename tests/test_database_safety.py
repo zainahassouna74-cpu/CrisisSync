@@ -79,9 +79,40 @@ def test_fresh_alembic_chain_to_phase9_contains_reference_code(tmp_path):
         timeout=40,
     )
     assert result.returncode == 0, result.stderr
-    with sqlite3.connect(f"file:{database_path.as_posix()}?mode=ro", uri=True) as connection:
+    with sqlite3.connect(database_path) as connection:
         assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0003_phase9_intelligence"
         columns = {row[1] for row in connection.execute("PRAGMA table_info(incidents)")}
-        assert {"reference_code", "reporter_name_enc", "reporter_phone_enc", "risk_score"} <= columns
+        assert {"reference_code", "reporter_name_enc", "reporter_phone_enc",
+                "reporter_demo_id_enc", "reporter_residence_area_enc", "risk_score"} <= columns
         index_names = {row[1] for row in connection.execute("PRAGMA index_list(incidents)")}
         assert "ix_incidents_reference_code" in index_names
+
+
+def test_phase9_migration_preserves_legacy_incidents(tmp_path):
+    database_path = tmp_path / "phase9-legacy-preserved.db"
+    env = _clean_environment()
+    env["APP_ENV"] = "development"
+    env["LOCAL_BACKUPS"] = "0"
+    env["ALEMBIC_DATABASE_URL"] = "sqlite:///" + database_path.as_posix()
+    base = [str(PYTHON), "-m", "alembic", "-c", "alembic.ini"]
+    legacy = subprocess.run(base + ["upgrade", "0002_phase7_idempotency"], cwd=ROOT,
+                            env=env, capture_output=True, text=True, timeout=40)
+    assert legacy.returncode == 0, legacy.stderr
+    with sqlite3.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO camps (id, name, location, access_code_hash) VALUES (1, 'Synthetic Camp', 'North', 'hash')"
+        )
+        connection.execute(
+            "INSERT INTO incidents (tracking_id, title, description, category, camp_id, severity, urgency, "
+            "impact, vulnerability, escalation_risk, immediate_danger, priority_score, suggested_priority, "
+            "status) VALUES ('legacy-tracking-hash', 'Legacy synthetic report', 'Existing row', 'Water', "
+            "1, 3, 2, 2, 1, 1, 0, 42.0, 'Medium', 'Open')"
+        )
+        connection.commit()
+    upgraded = subprocess.run(base + ["upgrade", "head"], cwd=ROOT, env=env,
+                              capture_output=True, text=True, timeout=40)
+    assert upgraded.returncode == 0, upgraded.stderr
+    with sqlite3.connect(database_path) as connection:
+        assert connection.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0003_phase9_intelligence"
+        assert connection.execute("SELECT COUNT(*) FROM incidents").fetchone()[0] == 1
+        assert connection.execute("SELECT title, reference_code FROM incidents").fetchone() == ("Legacy synthetic report", None)

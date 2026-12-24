@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#142B3D">
 <title>CrisisSync | تنسيق بلاغات المخيمات</title>
-<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css?v=6"><script src="/offline.js?v=8" defer></script><script src="/metrics.js?v=6" defer></script><script src="/app.js?v=9" defer></script><script src="/priority.js?v=5" defer></script><script src="/charts.js?v=5" defer></script><script src="/dashboard.js?v=5" defer></script>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css?v=6"><script src="/offline.js?v=9" defer></script><script src="/metrics.js?v=6" defer></script><script src="/app.js?v=10" defer></script><script src="/priority.js?v=5" defer></script><script src="/charts.js?v=5" defer></script><script src="/dashboard.js?v=5" defer></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="sprite">
@@ -62,9 +62,11 @@
 <label>وقت حدوث المشكلة (اختياري)<input name="occurred_at" type="datetime-local"></label>
 <label>وصف المشكلة<textarea name="description" minlength="3" maxlength="2000" required placeholder="صف المشكلة دون ذكر أسماء أو أرقام تواصل داخل الوصف"></textarea></label>
 <p class="privacy-note">نسخة أكاديمية تجريبية ببيانات اصطناعية وليست خدمة طوارئ رسمية. لا تدخل بيانات شخصية حقيقية. عند وجود خطر مباشر، اتصل بخدمات الطوارئ المحلية.</p>
-<details><summary>بيانات تواصل اختيارية</summary><p>لا تُحفظ هذه الحقول عند العمل دون اتصال. عند تهيئة التشفير يمكن إتاحتها للمختص المخوّل بعد استلام البلاغ.</p>
+<details><summary>بيانات تواصل اختيارية</summary><p>لا تُحفظ هذه الحقول محليًا عند انقطاع الاتصال. تُشفّر عند إرسالها، ولا يطّلع عليها إلا المختص المخوّل عند الحاجة. استخدم بيانات اصطناعية فقط ولا تكتب رقم هوية حقيقيًا أو عنوانًا دقيقًا.</p>
 <label>الاسم (اختياري)<input name="reporter_name" maxlength="120" autocomplete="name"></label>
-<label>رقم الجوال (اختياري)<input name="reporter_phone" maxlength="40" autocomplete="tel" inputmode="tel" dir="ltr"></label></details>
+<label>رقم الجوال (اختياري)<input name="reporter_phone" maxlength="40" autocomplete="tel" inputmode="tel" dir="ltr"></label>
+<label>معرّف مواطن تجريبي (اختياري؛ لا تكتب رقم الهوية)<input name="reporter_demo_id" maxlength="64" autocomplete="off" placeholder="مثال: DEMO-CITIZEN-001"></label>
+<label>منطقة أو حي السكن (عام واختياري)<input name="reporter_residence_area" maxlength="120" autocomplete="off" placeholder="مثال: شمال المنطقة"></label></details>
 <input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" hidden>
 <button class="primary" id="submit">إرسال البلاغ <svg><use href="#send"/></svg></button>
 </div>

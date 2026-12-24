@@ -4,11 +4,11 @@ A cloud-based academic prototype for camp incident reporting and response coordi
 
 ## Current status — Phase 9 local review
 
-Phase 9 is implemented locally and is not deployed. The live Neon/Render application remains on the previously deployed schema and code; do not run migration `0003_phase9_intelligence`, seed, push, or deploy as part of local review. Migration 0003 passed on a fresh isolated SQLite database and a temporary PostgreSQL 16 container. The Docker image built and the app container passed `/api/ready` against that database. No Neon or Render state was changed.
+Phase 9 is implemented locally and is not deployed. The live Render application was observed on Phase 8. Do not run migration `0003_phase9_intelligence`, seed, push, or deploy without the release approval. Migration 0003 passed isolated SQLite and PostgreSQL 16 checks on the current code, including preservation of a legacy incident row. No Neon or Render state was changed.
 
 The current citizen form uses code-less intake, optional encrypted contact, context fields, and synthetic-only guidance. Legacy category values remain accepted by the API; the citizen UI hides the duplicate legacy `Water` and `Flood` options. Clustering and risk scoring are heuristic decision support. See [docs/phase9](docs/phase9/) and [PHASE_9_REPORT.md](PHASE_9_REPORT.md) for measured results and limits.
 
-Latest local checks: the suite excluding the two legacy `TestClient` modules passed 42/42; `node tests/metrics.cjs`, JavaScript syntax, Python compilation, and `git diff --check` passed. The legacy `TestClient` modules remain unverified because they hang under the current Windows/Python 3.14 setup. Browser review found the deployed site is still Phase 8; local browser smoke testing used synthetic data only. Do not enter real personal data.
+Latest verified checks: `tests/test_database_safety.py` passed 6/6 and Phase 9 NLP/intake/UI/seed tests passed 21/21. PostgreSQL 16 isolated migration passed. `tests/test_phase9_http_intake.py` did not complete in two bounded attempts and remains the key verification blocker; earlier API/security results predate the latest PII additions. Browser review found the deployed site is still Phase 8. Do not enter real personal data.
 
 ## Run locally
 

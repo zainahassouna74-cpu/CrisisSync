@@ -111,6 +111,8 @@ class Report(BaseModel):
     occurred_at: datetime | None = None
     reporter_name: str | None = Field(default=None, max_length=120)
     reporter_phone: str | None = Field(default=None, max_length=40)
+    reporter_demo_id: str | None = Field(default=None, max_length=64)
+    reporter_residence_area: str | None = Field(default=None, max_length=120)
     severity: Level | None = None
     urgency: Level | None = None
     impact: Level | None = None
@@ -130,7 +132,8 @@ class Report(BaseModel):
                 return candidate
         return value
 
-    @field_validator("title", "description", "area", "problem_location", "reporter_name", "reporter_phone", mode="before")
+    @field_validator("title", "description", "area", "problem_location", "reporter_name", "reporter_phone",
+                     "reporter_demo_id", "reporter_residence_area", mode="before")
     @classmethod
     def _strip_text(cls, v):
         return v.strip() if isinstance(v, str) else v
@@ -609,7 +612,10 @@ def org_incident_contact(incident_id: int, db: DB, user: UserDep):
         status="Active").first()
     if not claim:
         raise HTTPException(404, "Contact is available only to the active response owner")
-    return decrypt_reporter_contact(item)
+    contact = decrypt_reporter_contact(item)
+    history(db, item, user.id, item.status, "Reporter contact viewed by active organization responder")
+    db.commit()
+    return contact
 
 
 @app.get("/api/coordinator/incidents/{incident_id}/contact")
@@ -617,7 +623,10 @@ def coordinator_incident_contact(incident_id: int, db: DB, user: UserDep):
     if user.role != "coordinator":
         raise HTTPException(403, "Coordinator required")
     item = find_incident(db, incident_id, user)
-    return decrypt_reporter_contact(item)
+    contact = decrypt_reporter_contact(item)
+    history(db, item, user.id, item.status, "Reporter contact viewed by coordinator")
+    db.commit()
+    return contact
 
 
 @app.get("/api/coordinator/clusters")
@@ -647,13 +656,16 @@ def coordinator_cluster_timeline(cluster_id: int, db: DB, user: UserDep):
 
 
 def decrypt_reporter_contact(item):
-    if not item.reporter_name_enc and not item.reporter_phone_enc:
-        return {"name": None, "phone": None}
+    fields = {"name": item.reporter_name_enc, "phone": item.reporter_phone_enc,
+              "demo_id": item.reporter_demo_id_enc,
+              "residence_area": item.reporter_residence_area_enc}
+    if not any(fields.values()):
+        return {key: None for key in fields}
     try:
         from cryptography.fernet import Fernet
         cipher = Fernet(os.getenv("PII_ENCRYPTION_KEY", "").encode("ascii"))
-        return {"name": cipher.decrypt(item.reporter_name_enc.encode()).decode() if item.reporter_name_enc else None,
-                "phone": cipher.decrypt(item.reporter_phone_enc.encode()).decode() if item.reporter_phone_enc else None}
+        return {key: cipher.decrypt(value.encode()).decode() if value else None
+                for key, value in fields.items()}
     except Exception:
         raise HTTPException(503, "بيانات التواصل غير متاحة بأمان.")
 
@@ -800,20 +812,28 @@ def approve_org_release(claim_id: int, db: DB, user: UserDep):
     return {"claim_id": claim_id, "status": "Released"}
 
 def report_payload_hash(data: Report):
-    payload = data.model_dump(mode="json", exclude={"access_code", "website", "reporter_name", "reporter_phone"})
+    payload = data.model_dump(mode="json", exclude={
+        "access_code", "website", "reporter_name", "reporter_phone",
+        "reporter_demo_id", "reporter_residence_area"})
     canonical = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def incident_matches_payload(item, data: Report):
-    payload = data.model_dump(exclude={"access_code", "website", "reporter_name", "reporter_phone"})
+    # Legacy rows may contain server-owned severity fields that the new citizen
+    # API intentionally leaves unset. Compare only fields the caller supplied.
+    excluded = {"access_code", "website", "reporter_name", "reporter_phone",
+                "reporter_demo_id", "reporter_residence_area"}
+    supplied = data.model_fields_set - excluded
+    payload = data.model_dump(include=supplied)
     return all(getattr(item, key, None) == value for key, value in payload.items())
 
 
 def build_incident(data: Report, *, legacy: bool):
     if data.website.strip():
         raise HTTPException(400, "تعذر قبول البلاغ.")
-    values = data.model_dump(exclude={"access_code", "website", "reporter_name", "reporter_phone"})
+    values = data.model_dump(exclude={"access_code", "website", "reporter_name", "reporter_phone",
+                                     "reporter_demo_id", "reporter_residence_area"})
     analysis = assess_report(data.title, data.description, data.category)
     if not legacy:
         values.update({key: analysis[key] for key in
@@ -824,19 +844,28 @@ def build_incident(data: Report, *, legacy: bool):
         for key in ("severity", "urgency", "impact", "vulnerability", "escalation_risk"):
             values[key] = values[key] or 3
     name, phone = data.reporter_name, data.reporter_phone
-    if name or phone:
+    demo_id, residence_area = data.reporter_demo_id, data.reporter_residence_area
+    if name or phone or demo_id or residence_area:
         key = os.getenv("PII_ENCRYPTION_KEY", "")
         try:
             from cryptography.fernet import Fernet
             cipher = Fernet(key.encode("ascii"))
             values["reporter_name_enc"] = cipher.encrypt(name.encode()).decode() if name else None
             values["reporter_phone_enc"] = cipher.encrypt(phone.encode()).decode() if phone else None
+            values["reporter_demo_id_enc"] = cipher.encrypt(demo_id.encode()).decode() if demo_id else None
+            values["reporter_residence_area_enc"] = cipher.encrypt(residence_area.encode()).decode() if residence_area else None
         except (ValueError, UnicodeError, ImportError) as exc:
             # Log only the exception class. Never include the configured key or contact data.
             log.error("Reporter contact encryption unavailable (%s)", type(exc).__name__)
             raise HTTPException(503, "ميزة بيانات التواصل غير مهيأة للحفظ الآمن.")
-        hmac_key = os.getenv("REPORTER_HASH_KEY", key)
-        values["reporter_key"] = distinct_reporter_key(phone, secret=hmac_key)
+        if phone or demo_id:
+            hmac_key = os.getenv("REPORTER_HASH_KEY", "")
+            if not hmac_key:
+                log.error("Reporter HMAC configuration unavailable (ValueError)")
+                raise HTTPException(503, "ميزة تقدير المبلغين غير مهيأة بأمان.")
+            values["reporter_key"] = distinct_reporter_key(
+                phone if phone else demo_id, secret=hmac_key,
+                kind="phone" if phone else "demo_id")
     values.update(priority_score=0, suggested_priority="Low", status="Submitted",
                   tracking_id=secrets.token_urlsafe(32))
     baseline_risk = dynamic_risk(severity=values["severity"], urgency=values["urgency"],

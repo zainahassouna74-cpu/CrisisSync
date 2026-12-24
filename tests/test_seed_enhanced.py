@@ -36,6 +36,8 @@ def test_seed_enhanced_creates_consistent_dataset(tmp_path):
         assert db.query(User).filter_by(role="team").count() == 10
         incidents = db.query(Incident).all()
         assert len(incidents) == 150
+        assert len({i.reference_code for i in incidents}) == 150
+        assert all(i.reference_code.startswith("CS-DEMO-") for i in incidents)
 
         statuses = {i.status for i in incidents}
         assert statuses == {"Submitted", "Verified", "Assigned", "In Progress", "Resolved", "Closed", "Rejected"}

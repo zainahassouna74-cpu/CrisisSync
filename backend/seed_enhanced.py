@@ -227,6 +227,7 @@ def seed_enhanced(target_url: str | None = None, seed_value: int = 20261222) -> 
             item.updated_at = t
             db.add(item)
             db.flush()
+            item.reference_code = f"CS-DEMO-{created_at:%Y}-{item.id:06d}"
             for old_s, new_s, actor_id, note, changed_at in transitions:
                 db.add(IncidentHistory(
                     incident_id=item.id,

@@ -4,7 +4,7 @@
 
 `backend/nlp.py` uses Arabic normalization, conservative stopword removal, retained negation, a small transparent domain synonym list, word counts, character trigrams, and cosine similarity. It does not call an external service and is not a trained language model. Category inference and emergency terms are rule based. The result supports staff review; it cannot make a medical or humanitarian decision.
 
-Clustering requires the same camp, category, normalized area, a compatible named landmark when both reports supply one, no more than 72 hours apart, and a text similarity threshold. The threshold was tuned on synthetic training categories only. A single report with a direct danger marker can set an immediate danger override. Repeated reports from one normalized phone do not increase the distinct-contact count. Unknown contacts do not become invented distinct people.
+Clustering requires the same camp, category, normalized area, compatible named landmarks when both are supplied, no more than 72 hours apart, and report-text similarity. Landmark compatibility allows a small text variation while still rejecting unrelated landmarks. Repeated reports from one normalized phone or synthetic demo identifier do not increase the distinct-contact count. The identifier is keyed with a separate HMAC secret and is never returned by analytics. Unknown contacts do not become invented distinct people.
 
 ## Dynamic risk
 

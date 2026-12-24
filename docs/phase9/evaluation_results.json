@@ -19,7 +19,7 @@
     "fn": 30
   },
   "tuned_text_similarity_threshold": 0.01,
-  "mean_pair_latency_ms": 0.3761,
+  "mean_pair_latency_ms": 0.0988,
   "repeated_reporter_case": {
     "reports": 8,
     "distinct_synthetic_reporters": 7

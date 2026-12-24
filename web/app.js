@@ -54,13 +54,15 @@ function loadDraft(report){
   form.querySelector('[name=category][value="'+report.data.category+'"]').checked=true;
   form.elements.reporter_name.value="";
   form.elements.reporter_phone.value="";
+  form.elements.reporter_demo_id.value="";
+  form.elements.reporter_residence_area.value="";
   form.dataset.editing=report.id;
 }
 
 async function saveDraft(data,status="draft"){
   const id=$("report-form").dataset.editing||localId();
   const safeData={...data};
-  delete safeData.reporter_name;delete safeData.reporter_phone;delete safeData.access_code;
+  for(const key of ["reporter_name","reporter_phone","reporter_demo_id","reporter_residence_area","access_code"])delete safeData[key];
   const report={id,data:safeData,status,attempts:Number(await getAttempts(id)),updatedAt:Date.now()};
   await CrisisSyncOffline.put(report);
   $("report-form").dataset.editing=id;
@@ -105,7 +107,8 @@ async function submissionFailure(response){
     const body=await response.json().catch(()=>null);
     if(body?.detail==="Invalid Idempotency-Key")return "تعذر إنشاء مفتاح الإرسال. احفظ البلاغ كمسودة ثم أعد المحاولة.";
     const fieldNames={camp_id:"المخيم",category:"نوع الحادث",title:"عنوان البلاغ",
-      description:"وصف الحادث",area:"المنطقة",problem_location:"موقع المشكلة",reporter_name:"الاسم",reporter_phone:"رقم الجوال"};
+      description:"وصف الحادث",area:"المنطقة",problem_location:"موقع المشكلة",reporter_name:"الاسم",reporter_phone:"رقم الجوال",
+      reporter_demo_id:"المعرّف التجريبي",reporter_residence_area:"منطقة السكن"};
     const fields=[...new Set((Array.isArray(body?.detail)?body.detail:[])
       .map(item=>Array.isArray(item.loc)?fieldNames[item.loc[item.loc.length-1]]:null).filter(Boolean))];
     return fields.length?"تحقق من الحقول التالية: "+fields.join("، ")+".":"بيانات البلاغ غير صالحة أو غير مكتملة. راجع الحقول المطلوبة.";
@@ -302,9 +305,11 @@ $("copy").onclick=async()=>{
 form("report-form",async _submittedData=>{
   const data=collectReportDraft();
   data.camp_id=Number(data.camp_id);
-  for(const key of ["area","problem_location","occurred_at","reporter_name","reporter_phone"]){if(!data[key])delete data[key];}
+  for(const key of ["area","problem_location","occurred_at","reporter_name","reporter_phone","reporter_demo_id","reporter_residence_area"]){if(!data[key])delete data[key];}
   $("report-form").elements.reporter_name.value="";
   $("report-form").elements.reporter_phone.value="";
+  $("report-form").elements.reporter_demo_id.value="";
+  $("report-form").elements.reporter_residence_area.value="";
   $("submission-reference").hidden=true;
   const report=await saveDraft(data,navigator.onLine?"pending":"draft");
   if(navigator.onLine){
@@ -490,7 +495,7 @@ function clusterCard(row,mode){
       const data=await api("/org/incidents/"+row.incident_id+"/contact",undefined,"GET",true);
       const detail=card.querySelector(".contact-detail");
       if(detail){detail.remove();return;}
-      card.append(element("p",[(data.name||""), (data.phone||"")].filter(Boolean).join(" · ")||"لم يقدّم المبلّغ بيانات تواصل.","contact-detail"));
+      card.append(element("p",[(data.name||""), (data.phone||""), (data.demo_id||""), (data.residence_area||"")].filter(Boolean).join(" · ")||"لم يقدّم المبلّغ بيانات تواصل.","contact-detail"));
     });card.append(contact);
   }
   return card;
