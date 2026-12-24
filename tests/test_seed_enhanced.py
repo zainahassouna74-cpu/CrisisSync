@@ -26,6 +26,11 @@ def test_seed_enhanced_creates_consistent_dataset(tmp_path):
     assert summary["incidents"] == 150
 
     with sqlite3.connect(db_file) as raw:
+        assert raw.execute("SELECT id, name FROM camps ORDER BY id").fetchall() == [
+            (1, "الشاطئ — BCH-02"), (2, "النصيرات — NUS-03"),
+            (3, "خان يونس — KNY-04"), (4, "جباليا — JAB-01"), (5, "رفح — RAF-05")]
+
+    with sqlite3.connect(db_file) as raw:
         assert raw.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert raw.execute("PRAGMA foreign_key_check").fetchall() == []
 

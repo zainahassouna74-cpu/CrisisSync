@@ -109,3 +109,9 @@ Local synthetic review can continue. Phase 9 is **not ready for deployment** unt
 # Phase 9 — آخر تحديث للإغلاق
 
 الحالة الراهنة والقيود ونتائج الاختبارات المعتمدة موجودة في [FINAL_PROJECT_REPORT.md](FINAL_PROJECT_REPORT.md). تحديثات هذه الجولة: إصلاح توافق replay لمفتاح idempotency مع البلاغات القديمة؛ تسجيل تدقيق عند كشف بيانات التواصل؛ توسيع دعم حقول المواطن التجريبية المشفرة ومفتاح HMAC المستقل؛ مطابقة الموقع بمعالم متقاربة ضمن بوابات التجميع؛ وإضافة اختبار يحفظ سجلًا قديمًا خلال الترقية من 0002 إلى 0003. اختبارات قاعدة البيانات **6 passed**، اختبارات NLP/intake/واجهة/بذور **21 passed**. اختبار PostgreSQL 16 مع Migration الحالية وصل إلى 0003 وحفظ سجلًا قديمًا. اختبار HTTP المعدل لم ينتهِ ضمن التشغيلين المحدودين ولا يُحتسب نجاحًا نهائيًا. لا تعتمد أرقام الاختبارات القديمة أدناه كحالة نهائية.
+
+### Account settings and security (local)
+
+- Added shared account controls for coordinators, response teams, and organizations: profile, account settings, security, notifications, and secure logout. Profile edits require the current password; role, camp, and organization fields are not writable.
+- Added migration 0004_account_security for optional personal name, account session version, and password-free security audit events. Password change uses existing PBKDF2-SHA256 hashing and invalidates prior bearer sessions; no cookies or end-to-end encryption are claimed.
+- Focused account, migration, and UI checks passed. Migration is local only and has not been applied to Neon or Render.

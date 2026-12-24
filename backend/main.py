@@ -20,12 +20,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from sqlalchemy.engine import make_url
 from .database import Base, DATABASE_URL, engine, get_db
-from .models import (Camp, User, Incident, IncidentHistory, HumanitarianOrganization,
+from .models import (Camp, User, AccountSecurityAudit, Incident, IncidentHistory, HumanitarianOrganization,
                      OrganizationUser, OrganizationCampAuthorization, OrganizationSpecialty,
                      CoordinationIncidentLink, DuplicateGroup, DuplicateGroupMember,
                      DuplicateDecision, IncidentClaim, OrganizationTask, IdempotencyRequest,
                      IncidentCluster, IncidentClusterMember, RiskScoreHistory, Notification, utc_now)
-from .security import DUMMY_HASH, verify_secret, issue_token, read_token
+from .security import DUMMY_HASH, verify_secret, hash_secret, issue_token, read_token
 from .guard import security_middleware, BodyLimitMiddleware, is_production
 from .backup import backup_sqlite
 from .duplicates import similarity, POSSIBLE_THRESHOLD, LIKELY_THRESHOLD
@@ -100,6 +100,23 @@ class Login(BaseModel):
     def _strip_username(cls, v):
         return v.strip() if isinstance(v, str) else v
 
+class AccountUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=200)
+    full_name: str | None = Field(default=None, min_length=1, max_length=120)
+    username: str | None = Field(default=None, min_length=3, max_length=100)
+
+    @field_validator("full_name", "username", mode="before")
+    @classmethod
+    def _strip_account_text(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+class PasswordChange(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=12, max_length=200)
+    confirm_password: str = Field(min_length=12, max_length=200)
+
 class Report(BaseModel):
     camp_id: int
     access_code: str | None = Field(default=None, min_length=1, max_length=100)
@@ -161,7 +178,6 @@ class Edit(BaseModel):
 class IncidentOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: int
-    tracking_id: str
     reference_code: str | None = None
     title: str
     description: str
@@ -183,6 +199,11 @@ class IncidentOut(BaseModel):
     occurred_at: datetime | None = None
     risk_score: int | None = None
     risk_level: str | None = None
+
+
+class IncidentCreated(IncidentOut):
+    """Submission response includes the one-time tracking secret for the reporter."""
+    tracking_id: str
 
 class DuplicateReview(BaseModel):
     candidate_id: int
@@ -248,8 +269,11 @@ def explanation(item):
 
 
 def current_user(db: DB, authorization: Annotated[str | None, Header()] = None):
-    uid = read_token(authorization[7:]) if authorization and authorization[:7].lower() == "bearer " else None
+    token = authorization[7:] if authorization and authorization[:7].lower() == "bearer " else None
+    uid = read_token(token) if token else None
     user = db.get(User, uid) if uid else None
+    if user and read_token(token, expected_version=user.auth_version or 0) is None:
+        user = None
     if not user or user.role not in {"coordinator", "team", "humanitarian_org"}:
         raise HTTPException(401, "Authentication required")
     return user
@@ -291,7 +315,68 @@ def login(data: Login, db: DB):
         raise HTTPException(401, "Invalid credentials")
     if not verify_secret(data.password, user.password_hash):
         raise HTTPException(401, "Invalid credentials")
-    return {"access_token": issue_token(user.id), "token_type": "bearer", "role": user.role, "username": user.username}
+    return {"access_token": issue_token(user.id, user.auth_version or 0), "token_type": "bearer", "role": user.role, "username": user.username}
+
+def _account_audit(db: Session, user: User, event_type: str, details: str = ""):
+    db.add(AccountSecurityAudit(user_id=user.id, event_type=event_type, details=details[:300]))
+
+@app.get("/api/account")
+def account_profile(db: DB, user: UserDep):
+    camp = db.get(Camp, user.camp_id) if user.camp_id is not None else None
+    org = db.query(HumanitarianOrganization).join(OrganizationUser,
+        OrganizationUser.organization_id == HumanitarianOrganization.id).filter(
+        OrganizationUser.user_id == user.id).first() if user.role == "humanitarian_org" else None
+    return {"id": user.id, "username": user.username, "full_name": user.full_name,
+            "role": user.role, "camp": camp.name if camp else None,
+            "organization": org.name if org else None}
+
+@app.put("/api/account")
+def update_account(data: AccountUpdate, db: DB, user: UserDep):
+    if not verify_secret(data.current_password, user.password_hash):
+        raise HTTPException(403, "كلمة المرور الحالية غير صحيحة.")
+    changed = []
+    if data.username is not None and data.username != user.username:
+        duplicate = db.query(User).filter(func.lower(User.username) == data.username.lower(),
+                                          User.id != user.id).first()
+        if duplicate:
+            raise HTTPException(409, "اسم المستخدم مستخدم بالفعل.")
+        user.username = data.username
+        changed.append("username")
+    if data.full_name is not None and data.full_name != user.full_name:
+        user.full_name = data.full_name
+        changed.append("full_name")
+    if not changed:
+        raise HTTPException(422, "لم يتم إدخال تغييرات للحفظ.")
+    _account_audit(db, user, "account_updated", ",".join(changed))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "اسم المستخدم مستخدم بالفعل.")
+    return {"updated": changed}
+
+@app.post("/api/account/password")
+def change_account_password(data: PasswordChange, db: DB, user: UserDep):
+    if not verify_secret(data.current_password, user.password_hash):
+        raise HTTPException(403, "كلمة المرور الحالية غير صحيحة.")
+    if data.new_password != data.confirm_password:
+        raise HTTPException(422, "تأكيد كلمة المرور الجديدة غير مطابق.")
+    password = data.new_password
+    if (len(password) < 12 or not re.search(r"[a-z]", password) or not re.search(r"[A-Z]", password)
+            or not re.search(r"\d", password) or not re.search(r"[^A-Za-z0-9]", password)):
+        raise HTTPException(422, "استخدم 12 حرفًا على الأقل مع أحرف كبيرة وصغيرة ورقم ورمز.")
+    user.password_hash = hash_secret(password)
+    user.auth_version = (user.auth_version or 0) + 1
+    _account_audit(db, user, "password_changed", "sessions_revoked")
+    db.commit()
+    return {"changed": True, "reauthentication_required": True}
+
+@app.post("/api/logout")
+def secure_logout(db: DB, user: UserDep):
+    user.auth_version = (user.auth_version or 0) + 1
+    _account_audit(db, user, "logout", "sessions_revoked")
+    db.commit()
+    return {"logged_out": True}
 
 @app.get("/api/me")
 def me(user: UserDep):
@@ -863,6 +948,8 @@ def build_incident(data: Report, *, legacy: bool):
             if not hmac_key:
                 log.error("Reporter HMAC configuration unavailable (ValueError)")
                 raise HTTPException(503, "ميزة تقدير المبلغين غير مهيأة بأمان.")
+            # New citizen reports use the normalized phone HMAC. The optional
+            # demo ID remains accepted only for compatibility with old clients.
             values["reporter_key"] = distinct_reporter_key(
                 phone if phone else demo_id, secret=hmac_key,
                 kind="phone" if phone else "demo_id")
@@ -919,6 +1006,10 @@ def update_incident_cluster(db, item, user=None):
         db.add(IncidentClusterMember(cluster_id=selected.id, incident_id=item.id,
                                      linked_by="system", similarity=selected_score or 1.0))
         selected.report_count += 1
+        # SessionLocal uses autoflush=False in the real application. Flush the
+        # new membership before aggregating so this report contributes to
+        # distinct reporters and risk in the same transaction.
+        db.flush()
     selected.last_report_at = report_time
     if item.immediate_danger:
         selected.immediate_danger = True
@@ -991,7 +1082,7 @@ def recalculate_cluster(db, cluster):
     db.flush()
 
 
-@app.post("/api/incidents", response_model=IncidentOut, status_code=201)
+@app.post("/api/incidents", response_model=IncidentCreated, status_code=201)
 def create(data: Report, db: DB,
            idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None):
     camp = db.get(Camp, data.camp_id)
@@ -1087,7 +1178,7 @@ def track(tracking_id: str, db: DB):
     events = db.query(IncidentHistory).filter_by(incident_id=item.id).order_by(IncidentHistory.id)
     timeline = [{"status": e.new_status, "changed_at": e.changed_at}
                 for e in events if e.old_status != e.new_status]
-    return {"tracking_id": item.tracking_id, "status": item.status,
+    return {"status": item.status,
             "updated_at": item.updated_at, "timeline": timeline}
 
 def scoped_incidents(db, user):
@@ -1384,10 +1475,30 @@ def update(incident_id: int, data: Edit, db: DB, user: UserDep):
 
 @app.delete("/api/incidents/{incident_id}", status_code=204)
 def delete(incident_id: int, db: DB, user: UserDep):
+    if is_production():
+        raise HTTPException(403, "Incident deletion is disabled outside isolated test environments")
     if user.role != "coordinator":
         raise HTTPException(403, "Coordinator required")
     item = find_incident(db, incident_id, user)
+    if db.query(IncidentClaim).filter_by(incident_id=item.id).first() or db.query(OrganizationTask).filter_by(incident_id=item.id).first():
+        raise HTTPException(409, "Claimed incidents cannot be deleted")
+    membership = db.query(IncidentClusterMember).filter_by(incident_id=item.id).first()
     db.query(IncidentHistory).filter_by(incident_id=item.id).delete()
+    db.query(DuplicateGroupMember).filter_by(incident_id=item.id).delete()
+    db.query(DuplicateDecision).filter(
+        (DuplicateDecision.incident_low_id == item.id) |
+        (DuplicateDecision.incident_high_id == item.id)).delete(synchronize_session=False)
+    db.query(CoordinationIncidentLink).filter_by(incident_id=item.id).delete()
+    db.query(Notification).filter_by(incident_id=item.id).delete()
+    db.query(IdempotencyRequest).filter_by(incident_id=item.id).update(
+        {"incident_id": None, "response_tracking_id": None, "status": "Deleted"},
+        synchronize_session=False)
+    db.query(IncidentClusterMember).filter_by(incident_id=item.id).delete()
+    db.flush()
+    if membership:
+        cluster = db.get(IncidentCluster, membership.cluster_id)
+        if cluster:
+            recalculate_cluster(db, cluster)
     db.delete(item)
     db.commit()
 

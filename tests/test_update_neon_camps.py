@@ -9,11 +9,11 @@ def test_camp_mapping_covers_existing_rows_and_keeps_identifiers_in_names():
     assert len(OLD_TO_NEW) == 5
     assert len(set(OLD_TO_NEW.values())) == 5
     assert set(OLD_TO_NEW.values()) == {
-        "مخيم جباليا — JAB-01",
-        "مخيم الشاطئ — BCH-02",
-        "مخيم النصيرات — NUS-03",
-        "مخيم خان يونس — KNY-04",
-        "مخيم رفح — RAF-05",
+        "جباليا — JAB-01",
+        "الشاطئ — BCH-02",
+        "النصيرات — NUS-03",
+        "خان يونس — KNY-04",
+        "رفح — RAF-05",
     }
 
 
@@ -54,11 +54,11 @@ def test_target_url_rejects_pooler_or_missing_tls():
 
 def test_access_codes_are_written_once_without_console_output(tmp_path, capsys):
     output = tmp_path / "camp_access_codes.txt"
-    _write_codes(output, [("مخيم جباليا — JAB-01", "synthetic-test-code")])
+    _write_codes(output, [("جباليا — JAB-01", "synthetic-test-code")])
     assert "synthetic-test-code" in output.read_text(encoding="utf-8")
     assert capsys.readouterr().out == ""
     try:
-        _write_codes(output, [("مخيم جباليا — JAB-01", "another-test-code")])
+        _write_codes(output, [("جباليا — JAB-01", "another-test-code")])
     except FileExistsError:
         pass
     else:
@@ -67,9 +67,9 @@ def test_access_codes_are_written_once_without_console_output(tmp_path, capsys):
 
 def test_seed_code_writer_keeps_codes_in_local_file(tmp_path, capsys):
     output = tmp_path / "camp_access_codes.txt"
-    camps = [("مخيم جباليا — JAB-01", "جباليا")]
+    camps = [("جباليا — JAB-01", "جباليا")]
     save_camp_codes(output, camps, ["synthetic-test-code"])
-    assert "مخيم جباليا — JAB-01" in output.read_text(encoding="utf-8")
+    assert "جباليا — JAB-01" in output.read_text(encoding="utf-8")
     assert "synthetic-test-code" in output.read_text(encoding="utf-8")
     assert capsys.readouterr().out == ""
 

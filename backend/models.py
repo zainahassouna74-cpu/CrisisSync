@@ -17,9 +17,19 @@ class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True)
     username = Column(String(100), unique=True, nullable=False)
+    full_name = Column(String(120), nullable=True)
     password_hash = Column(String(255), nullable=False)
+    auth_version = Column(Integer, nullable=False, default=0, server_default="0")
     role = Column(String(30), nullable=False)
     camp_id = Column(Integer, ForeignKey("camps.id"), nullable=True)
+
+class AccountSecurityAudit(Base):
+    __tablename__ = "account_security_audit"
+    id = Column(Integer, primary_key=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True)
+    event_type = Column(String(40), nullable=False)
+    details = Column(String(300), nullable=False, default="")
+    created_at = Column(DateTime, nullable=False, default=utc_now)
 
 class Incident(Base):
     __tablename__ = "incidents"

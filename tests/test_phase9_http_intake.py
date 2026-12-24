@@ -142,6 +142,8 @@ def test_http_intake_encrypts_and_commits_report_cluster_and_audit(monkeypatch):
                        ("reporter_name", "reporter_phone", "reporter_demo_id", "reporter_residence_area"))
         assert contact_before_claim.status_code == 404
         assert public_tracking.status_code == 200
+        assert "tracking_id" not in public_tracking.json()
+        assert "tracking_id" not in public_tracking.text
         assert not any(value in public_tracking.text for value in
                        ("اسم اختبار اصطناعي", "+970599000001", "DEMO-CITIZEN-HTTP-001", "شمال المنطقة التجريبية"))
         assert coordinator_contact.status_code == 200

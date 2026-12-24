@@ -54,7 +54,6 @@ function loadDraft(report){
   form.querySelector('[name=category][value="'+report.data.category+'"]').checked=true;
   form.elements.reporter_name.value="";
   form.elements.reporter_phone.value="";
-  form.elements.reporter_demo_id.value="";
   form.elements.reporter_residence_area.value="";
   form.dataset.editing=report.id;
 }
@@ -209,7 +208,9 @@ function tab(name){
   window.scrollTo(0,0);
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
-function logout(){
+async function logout(secure=true){
+  const activeToken=token;
+  if(secure&&activeToken){try{await fetch("/api/logout",{method:"POST",headers:{Authorization:"Bearer "+activeToken},signal:AbortSignal.timeout(3000)});}catch{}}
   token=role="";
   items=[]; teams=[];
   $("login-form").hidden=false;
@@ -220,7 +221,45 @@ function logout(){
   $("summary").replaceChildren();
   tab("staff");
 }
-$("logout").onclick=()=>{logout();message("تم تسجيل الخروج");};
+$("logout").onclick=async()=>{await logout();message("تم تسجيل الخروج");};
+
+const accountDialog=$("account-dialog");
+function showAccountSection(name){
+  document.querySelectorAll("[data-account-section]").forEach(section=>section.hidden=section.dataset.accountSection!==name);
+  document.querySelectorAll("[data-account-tab]").forEach(button=>button.setAttribute("aria-current",button.dataset.accountTab===name?"page":"false"));
+}
+async function openAccount(name="profile"){
+  try{
+    const profile=await api("/account",undefined,"GET",true);
+    $("account-identity").textContent=[profile.full_name||"الاسم غير مضاف",profile.username,
+      profile.role==="coordinator"?"منسق":profile.role==="team"?"فريق استجابة":"مؤسسة",
+      profile.camp||profile.organization||""].filter(Boolean).join(" · ");
+    const profileForm=$("account-profile-form");
+    profileForm.elements.full_name.value=profile.full_name||"";
+    profileForm.elements.username.value=profile.username;
+    const notices=await api("/notifications",undefined,"GET",true);
+    const rows=(notices.items||[]).slice(0,20).map(item=>{
+      const row=element("article",item.title+" · "+new Date(Metrics.instant(item.created_at)).toLocaleString("ar"));
+      if(item.body)row.append(element("p",item.body));
+      if(!item.read){const read=element("button","تحديد كمقروء");read.onclick=()=>run(async()=>{await api("/notifications/"+item.id+"/read",undefined,"POST",true);await openAccount("notifications");});row.append(read);}
+      return row;
+    });
+    $("account-notifications").replaceChildren(...(rows.length?rows:[element("p","لا توجد إشعارات حالية.")]));
+    showAccountSection(name);if(!accountDialog.open)accountDialog.showModal();
+  }catch(error){message(error.message,true);}
+}
+document.querySelectorAll("[data-open-account]").forEach(button=>button.onclick=()=>{button.closest("details")?.removeAttribute("open");openAccount(button.dataset.openAccount);});
+document.querySelectorAll("[data-account-tab]").forEach(button=>button.onclick=()=>showAccountSection(button.dataset.accountTab));
+$("account-close").onclick=()=>accountDialog.close();
+$("account-logout").onclick=$("org-account-logout").onclick=async()=>{accountDialog.close();document.querySelectorAll(".account-menu").forEach(menu=>menu.removeAttribute("open"));await logout();message("تم تسجيل الخروج");};
+form("account-profile-form",async data=>{await api("/account",data,"PUT",true);message("تم حفظ بيانات الحساب.");await openAccount("profile");});
+form("account-password-form",async data=>{await api("/account/password",data,"POST",true);accountDialog.close();await logout(false);message("تم تغيير كلمة المرور. سجّل الدخول مجددًا.");});
+document.querySelectorAll("[data-toggle-password]").forEach(button=>button.onclick=()=>{const input=button.parentElement.querySelector("input");input.type=input.type==="password"?"text":"password";button.textContent=input.type==="password"?"إظهار":"إخفاء";});
+$("new-account-password").addEventListener("input",event=>{
+  const value=event.target.value,score=[value.length>=12,/[a-z]/.test(value),/[A-Z]/.test(value),/\d/.test(value)&&/[^A-Za-z0-9]/.test(value)].filter(Boolean).length;
+  $("password-strength").value=score;
+  $("password-strength-text").textContent=["أدخل كلمة مرور جديدة","ضعيفة","متوسطة","جيدة","قوية"][score];
+});
 
 async function api(path,data,method="GET",privateRequest=false){
   const headers={"Content-Type":"application/json"};
@@ -232,11 +271,12 @@ async function api(path,data,method="GET",privateRequest=false){
     throw Error(method==="GET"?"تعذر الاتصال بالخدمة. تحقق من الشبكة وحاول مجددًا.":"تعذّر تأكيد العملية. تحقق من النتيجة قبل إعادة المحاولة.");
   }
   if(privateRequest && res.status===401){
-    logout();
+    logout(false);
     throw Error("انتهت الجلسة. سجّل الدخول مجددًا.");
   }
   if(!res.ok){
     const errors={401:"اسم المستخدم أو كلمة المرور غير صحيحة.",403:privateRequest?"ليست لديك صلاحية لهذا الإجراء.":"تحقق من المخيم ورمز الدخول.",404:"لم يتم العثور على البلاغ.",409:"تعذّر تغيير حالة البلاغ. حدّث القائمة وتحقق من الحالة.",422:"تحقق من الحقول المطلوبة وطول النصوص.",429:"طلبات كثيرة. انتظر دقيقة قبل المحاولة مجددًا."};
+    if(path.startsWith("/account")){let detail="";try{const payload=await res.clone().json();if(typeof payload.detail==="string")detail=payload.detail;}catch{}if(detail)throw Error(detail);}
     throw Error(errors[res.status]||"الخدمة غير متاحة حاليًا. حاول لاحقًا.");
   }
   return res.json().catch(()=>{throw Error("تعذّرت قراءة استجابة الخدمة.");});
@@ -305,10 +345,9 @@ $("copy").onclick=async()=>{
 form("report-form",async _submittedData=>{
   const data=collectReportDraft();
   data.camp_id=Number(data.camp_id);
-  for(const key of ["area","problem_location","occurred_at","reporter_name","reporter_phone","reporter_demo_id","reporter_residence_area"]){if(!data[key])delete data[key];}
+  for(const key of ["area","problem_location","occurred_at","reporter_name","reporter_phone","reporter_residence_area"]){if(!data[key])delete data[key];}
   $("report-form").elements.reporter_name.value="";
   $("report-form").elements.reporter_phone.value="";
-  $("report-form").elements.reporter_demo_id.value="";
   $("report-form").elements.reporter_residence_area.value="";
   $("submission-reference").hidden=true;
   const report=await saveDraft(data,navigator.onLine?"pending":"draft");
@@ -371,7 +410,6 @@ async function refresh(){
 }
 $("refresh").onclick=()=>run(refresh);
 $("org-refresh").onclick=()=>run(refresh);
-$("org-logout").onclick=()=>{logout();message("تم تسجيل الخروج");};
 
 function orgCard(row,available){
   const card=element("article","","panel org-card");

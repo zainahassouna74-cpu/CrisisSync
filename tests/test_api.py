@@ -100,6 +100,32 @@ def test_validation(client):
     assert client.post("/api/incidents",json={"camp_id":1,"access_code":"code","title":"Test","description":"Test","category":"Other","severity":9}).status_code == 422
     assert client.get("/api/track/invalid").status_code == 404
 
+
+def test_tracking_secret_is_returned_only_on_submission_not_staff_or_track_reads(client):
+    submitted = report(client)
+    assert submitted.status_code == 201
+    tracking_id = submitted.json()["tracking_id"]
+    headers = auth(client, "coord")
+    listed = client.get("/api/incidents", headers=headers)
+    detail = client.get(f"/api/incidents/{submitted.json()['id']}", headers=headers)
+    tracked = client.get(f"/api/track/{tracking_id}")
+    assert listed.status_code == detail.status_code == tracked.status_code == 200
+    assert all("tracking_id" not in row for row in listed.json())
+    assert "tracking_id" not in detail.json()
+    assert "tracking_id" not in tracked.json()
+    assert tracking_id not in tracked.text
+
+
+def test_delete_test_report_cleans_local_foreign_keys_and_is_not_a_production_action(client, monkeypatch):
+    created = report(client)
+    headers = auth(client, "coord")
+    assert client.get(f"/api/incidents/{created.json()['id']}", headers=headers).status_code == 200
+    assert client.delete(f"/api/incidents/{created.json()['id']}", headers=headers).status_code == 204
+    assert client.get(f"/api/incidents/{created.json()['id']}", headers=headers).status_code == 404
+    monkeypatch.setenv("APP_ENV", "production")
+    another = report(client)
+    assert client.delete(f"/api/incidents/{another.json()['id']}", headers=headers).status_code == 403
+
 def test_whitespace_closed_immutability_and_empty_update(client):
     assert client.post("/api/incidents", json={"camp_id":1,"access_code":"code","title":"   ","description":"Valid desc","category":"Other"}).status_code == 422
     assert client.post("/api/incidents", json={"camp_id":1,"access_code":"code","title":"Valid title","description":"   ","category":"Other"}).status_code == 422
@@ -471,7 +497,7 @@ def test_rejected_timeline_is_public_and_minimal(client):
     for update in [{"title":"Corrected title"}, {"status":"Rejected","notes":"private note"}]:
         assert client.put(path, headers=headers, json=update).status_code == 200
     data = client.get("/api/track/"+item["tracking_id"]).json()
-    assert set(data) == {"tracking_id","updated_at","status","timeline"}
+    assert set(data) == {"updated_at","status","timeline"}
     assert [r["status"] for r in data["timeline"]] == ["Submitted","Rejected"]
     assert all(set(r) == {"status","changed_at"} for r in data["timeline"])
     assert client.get("/api/track/unknown-reference").status_code == 404

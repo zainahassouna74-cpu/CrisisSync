@@ -19,11 +19,11 @@ from backend.security import hash_secret, verify_secret
 EXPECTED_REGION = "eu-central-1.aws.neon.tech"
 EXPECTED_REVISION = "0002_phase7_idempotency"
 OLD_TO_NEW = {
-    "مخيم الساحل التجريبي | CS8C5": "مخيم جباليا — JAB-01",
-    "مخيم الشاطئ التجريبي | CS8C5": "مخيم الشاطئ — BCH-02",
-    "مخيم الوسطى التجريبي | CS8C5": "مخيم النصيرات — NUS-03",
-    "مخيم الجنوب التجريبي | CS8C5": "مخيم خان يونس — KNY-04",
-    "مخيم الروابي التجريبي | CS8C5": "مخيم رفح — RAF-05",
+    "مخيم الساحل التجريبي | CS8C5": "جباليا — JAB-01",
+    "مخيم الشاطئ التجريبي | CS8C5": "الشاطئ — BCH-02",
+    "مخيم الوسطى التجريبي | CS8C5": "النصيرات — NUS-03",
+    "مخيم الجنوب التجريبي | CS8C5": "خان يونس — KNY-04",
+    "مخيم الروابي التجريبي | CS8C5": "رفح — RAF-05",
 }
 EXPECTED_COUNTS = {
     "camps": 5,

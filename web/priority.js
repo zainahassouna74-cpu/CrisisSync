@@ -1,3 +1,8 @@
+const priorityFactorLabels={
+  severity:"الشدة",urgency:"الإلحاح",impact:"التأثير",
+  vulnerability:"الهشاشة",escalation_risk:"خطر التصاعد"
+};
+
 function priorityCard(item){
   const data=item.explanation;
   const panel=element("section","","explain");
@@ -23,9 +28,9 @@ function priorityCard(item){
   for(const f of data.factors){
     const bar=element("progress");
     bar.max=1.5;bar.value=f.points;
-    bar.setAttribute("aria-label","مساهمة "+labels[f.key]+" بالنقاط");
+    bar.setAttribute("aria-label","مساهمة "+priorityFactorLabels[f.key]+" بالنقاط");
     const row=element("div","","factor");
-    const name=element("strong",labels[f.key],"factor-name");
+    const name=element("strong",priorityFactorLabels[f.key],"factor-name");
     const values=element("div","","factor-values");
     values.append(element("bdi","القيمة "+f.value,"factor-value"),
       element("bdi","الوزن "+f.weight+"%","factor-weight"));
@@ -35,7 +40,7 @@ function priorityCard(item){
     group.append(row);
   }
   const peak=data.factors.find(f=>data.leaders.includes(f.key)).points;
-  const names=data.leaders.map(k=>labels[k]).join(" و");
+  const names=data.leaders.map(k=>priorityFactorLabels[k]).join(" و");
   panel.append(element("small","المساهمة بالنقاط = الدرجة × الوزن. أطول شريط يمثّل 1.50 نقطة."),group,
     element("p","التصنيف الحسابي "+priorities[data.band]+". أعلى مساهمة من "+names+" ("+peak.toFixed(2)+" نقطة"+(data.leaders.length>1?" لكل عامل":"")+").","insight"));
   return panel;

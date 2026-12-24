@@ -1,6 +1,6 @@
-const CACHE = "crisissync-pwa-v12";
-const SHELL = ["/", "/index.html", "/style.css?v=6", "/app.js?v=10",
-  "/offline.js?v=9", "/metrics.js?v=6", "/priority.js?v=5", "/charts.js?v=5",
+const CACHE = "crisissync-pwa-v15";
+const SHELL = ["/", "/index.html", "/style.css?v=6", "/app.js?v=12",
+  "/offline.js?v=9", "/metrics.js?v=6", "/priority.js?v=6", "/charts.js?v=5",
   "/dashboard.js?v=5", "/camp.svg", "/manifest.webmanifest"];
 
 self.addEventListener("install", event => {

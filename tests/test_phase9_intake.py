@@ -90,6 +90,21 @@ def test_contact_is_encrypted_and_repeated_phone_does_not_inflate_distinct_count
     assert cluster.distinct_reporters == 1
 
 
+def test_cluster_counts_new_distinct_reporter_with_real_session_autoflush_disabled(db):
+    # Production SessionLocal is configured with autoflush=False.
+    db.autoflush = False
+    for index in range(1, 4):
+        main.create(intake(
+            title=f"نفايات قرب نقطة المياه بلاغ {index}",
+            description=f"بلاغ اصطناعي {index}: تراكم القمامة قرب نقطة المياه المشتركة.",
+            reporter_phone=f"+٩٩٩ ٠٠٠٠٠{index:02d}"),
+            db, f"phase9-distinct-reporter-{index:04d}")
+    cluster = db.query(IncidentCluster).one()
+    assert cluster.report_count == 3
+    assert cluster.distinct_reporters == 3
+    assert cluster.risk_score > 0
+
+
 def test_demo_identifier_and_home_area_are_encrypted_and_keyed_without_raw_storage(db):
     first = main.create(intake(reporter_demo_id="DEMO-CITIZEN-001",
                                reporter_residence_area="شمال المنطقة"),

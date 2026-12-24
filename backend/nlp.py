@@ -128,9 +128,10 @@ def cluster_compatibility(*, camp_id: int, other_camp_id: int, category: str,
 
 
 def distinct_reporter_key(identifier: str | None, *, secret: str, kind: str = "phone") -> str | None:
-    """HMAC an optional phone or synthetic reporter ID for deduplication."""
+    """HMAC a normalized phone; demo IDs remain supported for legacy records."""
     if kind == "phone":
-        phone = re.sub(r"[^0-9+]", "", identifier or "")
+        raw = (identifier or "").translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"))
+        phone = re.sub(r"[^0-9+]", "", raw)
         if not phone:
             return None
         normalized = "phone:" + phone

@@ -170,6 +170,10 @@ With DATABASE_URL and SESSION_SECRET set securely in your shell or deployment en
 
 The example environment file is documentation only. The application reads environment variables directly.
 
+## Account settings (local Phase 9)
+
+Coordinator, response-team, and organization portals share profile, account, security, notification, and logout controls. Account edits require the current password; password changes require a 12-character minimum with mixed case, a number, and a symbol. Password hashes use the existing PBKDF2-SHA256 implementation. Rotating the account session version invalidates prior bearer sessions; authentication uses bearer tokens and does not use cookies. Security events record event type and changed field names only, never credentials. Migration `0004_account_security` adds the optional profile name, session version, and account security audit table. It is local and must not be applied to Neon until separately approved. The in-process rate limiter remains per process.
+
 ## Local backups and security
 
 With the local SQLite database, backups run at application startup and every hour while the application remains running. Seven recent copies are retained in backups/. Run `python -m backend.backup` for an immediate copy. Backups contain database contents and must be protected. They are not encrypted by this script.

@@ -19,11 +19,11 @@ from backend.security import hash_secret, verify_secret
 REGION = "eu-central-1.aws.neon.tech"
 REVISION = "0002_phase7_idempotency"
 CAMPS = {
-    "مخيم الشاطئ — BCH-02": "BCH-02",
-    "مخيم النصيرات — NUS-03": "NUS-03",
-    "مخيم خان يونس — KNY-04": "KNY-04",
-    "مخيم جباليا — JAB-01": "JAB-01",
-    "مخيم رفح — RAF-05": "RAF-05",
+    "الشاطئ — BCH-02": "BCH-02",
+    "النصيرات — NUS-03": "NUS-03",
+    "خان يونس — KNY-04": "KNY-04",
+    "جباليا — JAB-01": "JAB-01",
+    "رفح — RAF-05": "RAF-05",
 }
 TABLES = (
     "camps", "incidents", "incident_history", "users", "humanitarian_orgs",
@@ -58,7 +58,7 @@ def _parse_codes(text: str) -> dict[str, tuple[str, str]]:
     current: str | None = None
     pending: tuple[str, str] | None = None
     for line in text.splitlines():
-        if line.startswith("مخيم "):
+        if line in CAMPS:
             current = line
         elif " access code:" in line:
             identifier, code = line.split(" access code:", 1)

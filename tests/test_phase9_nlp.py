@@ -64,8 +64,9 @@ def test_garbage_variants_at_same_water_point_cluster_but_distinct_landmark_does
 def test_distinct_reporter_key_is_keyed_and_does_not_return_contact():
     first = distinct_reporter_key("+970 599-000-000", secret="synthetic-unit-secret")
     repeated = distinct_reporter_key("+970599000000", secret="synthetic-unit-secret")
+    localized = distinct_reporter_key("+٩٧٠ (٥٩٩) ٠٠٠-٠٠٠", secret="synthetic-unit-secret")
     other_secret = distinct_reporter_key("+970599000000", secret="different-key")
-    assert first == repeated and first != other_secret
+    assert first == repeated == localized and first != other_secret
     assert "599" not in first
     demo = distinct_reporter_key("DEMO-CITIZEN-001", secret="synthetic-unit-secret", kind="demo_id")
     demo_repeat = distinct_reporter_key("demo citizen 001", secret="synthetic-unit-secret", kind="demo_id")
