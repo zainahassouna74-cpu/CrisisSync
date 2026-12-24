@@ -33,13 +33,13 @@ Browser smoke scripts set their own temporary or independent demo `DATABASE_URL`
 
 ## Architecture
 
-Browser → FastAPI on Azure Container Apps → Azure Database for PostgreSQL. Local development defaults to SQLite. Set `DATABASE_URL` to a PostgreSQL connection URL using the psycopg driver, for example `postgresql+psycopg://...` with TLS. Set the same strong random `SESSION_SECRET` on all replicas. Store both in the platform's secret store. Never commit secrets.
+Browser → FastAPI Docker web service on Render → Neon PostgreSQL. Local development defaults to SQLite. Set `DATABASE_URL` to a PostgreSQL connection URL using the psycopg driver and TLS. Set a strong random `SESSION_SECRET` in the hosting platform's secret store. Never commit credentials.
 
 The API exposes POST and GET /api/incidents, GET/PUT/DELETE /api/incidents/{id}, login, team listing, and a limited public tracking endpoint. Coordinators can manage their camp's reports. Teams can advance only assigned work.
 
 ## Phase 8A local container preparation
 
-Docker and Docker Compose are accepted tooling for local preparation, but this environment's Docker daemon is unavailable, so image/build/runtime execution could not be completed here. Docker Desktop or a running daemon is required.
+Docker and Docker Compose were used for local PostgreSQL preparation. The completed isolated Docker/PostgreSQL result is recorded below; it does not involve Render or the Neon production database.
 
 Build configuration:
 
@@ -53,7 +53,25 @@ docker compose -f compose.yaml up app
 
 The Compose PostgreSQL port is isolated on host port `5433`. Application port `8000` is configurable through `PORT`. The app container runs without root. Do not run migrations against project databases or backups. Use only a fresh isolated cloud-equivalent database or an explicitly approved temporary copy.
 
-Production should set `APP_ENV=production`, `DATABASE_URL` with TLS, `SESSION_SECRET`, and `CORS_ALLOWED_ORIGINS` explicitly. `CORS_ALLOWED_ORIGINS` is empty by default. PWA/Service Worker deployment requires HTTPS; an HTTP origin may limit installation/offline behavior.
+Production should set `APP_ENV=production`, `DATABASE_URL` with TLS, and `SESSION_SECRET`. `CORS_ALLOWED_ORIGINS` can remain empty because the UI and API are served from the same origin. Render provides HTTPS; the service worker requires HTTPS for PWA behavior.
+
+## Render deployment
+
+The root `render.yaml` defines the existing Dockerfile as one Frankfurt Free web service on branch `main`, with `/api/ready` as the health check. Connect the GitHub repository `zainahassouna74-cpu/CrisisSync` and create the Blueprint from the Render Dashboard. This file does not create a service until you approve the Blueprint in Render.
+
+Set or confirm these service environment variables:
+
+| Key | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `DATABASE_URL` | Neon **pooled** PostgreSQL URL using the `psycopg` driver and `sslmode=require`; enter it as a secret in Render |
+| `SESSION_SECRET` | Random secret of at least 32 characters; Render Blueprint generates it |
+| `CORS_ALLOWED_ORIGINS` | Empty for same-origin UI and API |
+| `TRUST_PROXY_HEADERS` | `1` behind Render's trusted proxy |
+| `LOCAL_BACKUPS` | `0` |
+| `PORT` | Render supplies this automatically |
+
+Neon migrations and synthetic seed have already been completed; do not run either during application startup or deployment. Free web service filesystems are ephemeral and services can spin down while idle, so SQLite and local backups are not suitable for deployed data. The application uses Neon for persistent data. Render documents Free as intended for testing, hobby projects, or previews rather than production guarantees.
 
 ### Phase 8A actual local Docker/PostgreSQL result
 

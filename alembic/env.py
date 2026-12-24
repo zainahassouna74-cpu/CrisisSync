@@ -1,10 +1,16 @@
 import os
+import sys
 from pathlib import Path
 from urllib.parse import urlparse
 from logging.config import fileConfig
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+project_root_text = str(PROJECT_ROOT)
+if project_root_text not in sys.path:
+    sys.path.insert(0, project_root_text)
 
 from backend.database import DATABASE_URL
 from backend.models import Base
@@ -15,6 +21,10 @@ if config.config_file_name:
 
 target_metadata = Base.metadata
 database_url = os.getenv("ALEMBIC_DATABASE_URL") or DATABASE_URL
+if database_url.startswith("postgres://"):
+    database_url = database_url.replace("postgres://", "postgresql+psycopg://", 1)
+elif database_url.startswith("postgresql://"):
+    database_url = database_url.replace("postgresql://", "postgresql+psycopg://", 1)
 config.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
 
 

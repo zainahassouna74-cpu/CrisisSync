@@ -1,12 +1,12 @@
 # CrisisSync — ملف تسليم ومتابعة المشروع
 
-**آخر مراجعة:** 22 ديسمبر 2026  
+**آخر مراجعة:** 23 ديسمبر 2026
 **مجلد التطوير المعتمد:** `E:\CrisisSync_Enhanced`  
-**الحالة:** نموذج محلي باستخدام FastAPI وSQLite. لم يُنشر على Azure بعد.
+**الحالة الحالية:** Neon migration وSeed مكتملان حسب تحقق المستخدم. إعداد Render Free محفوظ وجاهز للربط والنشر؛ لم يُنشأ Render service ولم يحدث نشر بعد.
 
 ## 1. ملخص للنموذج التالي
 
-CrisisSync مشروع جامعي لمساق الحوسبة السحابية. المنصة تستقبل بلاغات الحوادث في مواقع النزوح في غزة، وتقترح الأولوية وتساعد المنسق في تكليف فرق الاستجابة ومتابعة الحالة. توجد واجهة عربية وAPI وصلاحيات وبيانات تجريبية واختبارات. الخطة هي النشر على Azure Container Apps وAzure Database for PostgreSQL بعد توفر الاشتراك. لا توجد موارد Azure منشأة أو ميزانية سحابية مفعلة.
+CrisisSync مشروع جامعي لمساق الحوسبة السحابية. المنصة تستقبل بلاغات الحوادث في مواقع النزوح، وتقترح الأولوية وتساعد المنسق في تكليف فرق الاستجابة ومتابعة الحالة. النشر المعتمد الآن هو تطبيق Docker على Render Free وقاعدة Neon PostgreSQL Free. قاعدة Neon في Frankfurt رحّلت إلى `0002_phase7_idempotency` ثم Seedت ببيانات اصطناعية فقط. إعداد Render محفوظ في `render.yaml`؛ لا توجد خدمة Render منشأة حتى الآن.
 
 اقرأ هذا الملف وREADME.md وملفي PDF في docs قبل التعديل. المستخدم يتواصل بالعربية ويفضل شرحًا مباشرًا وإبلاغه بالمشكلات. التقرير والعرض الحاليان بالإنجليزية. افحص الكود وشغّل الاختبارات قبل مواصلة العمل.
 
@@ -387,7 +387,7 @@ Azure Monitor / Cost Management → usage and budget alerts
 - لا حسابات/موارد/نشر أو خدمات مدفوعة أُنشئت.
 - المصادر والتوصية وخطة environment/migrations/health/secrets/Offline وكلفة صفر موثقة في docs/phase8b/.
 
-### Phase 8C.1 — Secure GitHub Preparation
+### Phase 8C.1 — Secure GitHub Preparation (لقطة تاريخية قبل استعادة مستودع Git الحالي)
 - اعتمد مزود التطبيق Render + Neon PostgreSQL + GitHub؛ لم يعد الاختيار الأساسي Koyeb.
 - المستودع المحلي غير مهيأ حاليًا كـGit (`E:\CrisisSync_Enhanced` ليس repository)، لذلك لا يمكن تأكيد tracked/untracked أو سجل Git دون تهيئة Git أو توفير مستودع موجود.
 - لم تُنشئ مستودع GitHub ولم يُنفذ push.
@@ -397,17 +397,40 @@ Azure Monitor / Cost Management → usage and budget alerts
 - ملفات حساسة ظاهرة بالمسار وليست مخصصة للرفع: قواعد SQLite وأربع قواعد عرض/نسخ backups و.env.example placeholder وcompose credentials demo.
 - لم تُطبق migrations أو seed على قواعد المشروع أو العرض أو النسخ.
 
+### Phase 8C.5 — Neon Migration (تم التحقق)
+- استُخدم المسار `E:\CrisisSync_Enhanced` والفرع المحلي `main` المطابق لرأس GitHub وقت التحقق.
+- فحص Direct Neon من PowerShell أثبت اتصال `neondb` بدور `neondb_owner` وTLS مفعّلًا عبر `psycopg.pgconn.ssl_in_use`. أظهر `pg_stat_ssl` قيمة false غير متوافقة، لذلك اعتُمدت حالة اتصال libpq المباشرة.
+- كان إصدار Alembic في Neon أصلًا `0002_phase7_idempotency` قبل أمر الطرفية الأخير. نفّذ `alembic upgrade head` بنجاح وأكد أنه عند head. الدليل يتفق مع محاولة سابقة أتمت الترحيل ثم أخفقت في فحص ما بعده لأن `SQLAlchemy inspect()` استقبل اتصال psycopg خامًا.
+- فحص SQLAlchemy بعد الأمر وجد 16 جدولًا، منها 15 جدول تطبيق وجدول `alembic_version`. تطابقت جداول ORM و25 علاقة foreign key و3 فهارس و11 قيد uniqueness و15 مفتاحًا أساسيًا، ولا توجد check constraints معرّفة في ORM. الإصدار النهائي `0002_phase7_idempotency`.
+- بصمات قواعد SQLite والنسخ الاحتياطية المحلية قبل أمر الطرفية وبعده متطابقة. أكد المستخدم لاحقًا نجاح Seed على Neon؛ انظر Phase 8C.6.
+- سبب غياب مخرجات Alembic سابقًا أن تنفيذ الأداة حجب stdout/stderr ثم كان مسار نجاحها يصطدم بفحص ما بعد الترحيل. استخدم التحقق النهائي أمر Alembic مباشرة في الطرفية، مع رابط Direct من الحافظة داخل ذاكرة PowerShell فقط.
+- التوثيق لا يثبت اسم المشروع أو فرع Neon عبر SQL وحده. تم التعامل مع إعداد الحساب المقدم كمرجع، بينما تحقق الاتصال من endpoint المباشر والمنطقة والقاعدة والدور وTLS.
+
 ### تصحيح Render لـPhase 8C.3
 - Render يؤكد أن Pre-Deploy Command متاح للـpaid web/private/background services وليس لـRender Free web services.
 - التنفيذ المعتمد مستقبليًا: تشغيل Alembic من بيئة مالك المشروع المعزولة باتجاه عنوان Neon المستهدف بعد موافقة مالك المشروع والتحقق منه، دون create_all أو migrations تلقائية عند startup.
 - لا تُطبق بيانات العرض الاصطناعية إلا عبر آلية منفصلة وموافقة على قاعدة/بيئة معزولة، دون SQLite أو backups.
 
-### المتبقي للمراحل القادمة
-1. **النشر السحابي المؤجل (Docker, Alembic, Azure)**: تحديث `.dockerignore` و`Dockerfile`، إضافة `Alembic`، حل إبطال التوكن والـ Rate Limit المشترك على Ingress، ثم النشر على Azure وتقدير التكلفة لـ 100 و10,000 مستخدم وإكمال التقرير والعرض والفيديو.
+### المتبقي المباشر
+1. ربط GitHub بـRender واستخدام Blueprint `render.yaml`.
+2. إدخال `DATABASE_URL` المجمّع (pooled) من Neon وترك Render يولد `SESSION_SECRET`، ثم إنشاء الخدمة من لوحة Render.
+3. التأكد من `/api/ready` والسجلات بعد أول deploy؛ لا تشغّل migration أو seed مرة أخرى.
+
+## Phase 8C.6 — Neon Seed وRender
+
+- أكد المستخدم أن Seed نجح فعليًا على Neon بعد نجاح preflight: Direct Neon Frankfurt، قاعدة `neondb`، الدور `neondb_owner`، TLS مفعّل، Alembic عند `0002_phase7_idempotency`، و16 جدولًا.
+- النتيجة التي أكدها المستخدم: 5 مخيمات، 5 مؤسسات إنسانية، 20 مستخدمًا، 150 بلاغًا اصطناعيًا، 497 سجل انتقال حالة، والعلاقات المرتبطة. لم تُنقل بيانات محلية أو شخصية.
+- كان خطأ SQLAlchemy لأن `str(sa_url)` يخفي كلمة المرور إلى `***` بعد نجاح preflight بـpsycopg. صار السكربت يستخدم `render_as_string(hide_password=False)` داخل العملية. نجح اختبار محلي لرابط تجريبي ذي رموز خاصة دون اتصال شبكي، وأعاد المستخدم تشغيل Seed وأكد نجاحه. لا تعد تشغيله.
+- لم تُعد migrations أو Seed خلال تجهيز Render. Dockerfile موجود، يعمل كمستخدم غير root، يشغل التطبيق على `0.0.0.0:$PORT` ولا يشغّل migrations عند بدء التطبيق.
+- `render.yaml` يعرّف خدمة Docker Web مجانية في Frankfurt من `main`، بفحص `/api/ready` و`autoDeploy: true`. لا يتضمن أسرارًا، ولا ينشئ موردًا قبل اعتماد Blueprint من لوحة Render.
+- متغيرات Render: `APP_ENV=production`، `DATABASE_URL` برابط Neon pooled باستخدام psycopg و`sslmode=require`، `SESSION_SECRET` عشوائي بطول 32 محرفًا أو أكثر (يولّده Blueprint)، `CORS_ALLOWED_ORIGINS` فارغ لنفس المصدر، `TRUST_PROXY_HEADERS=1`، `LOCAL_BACKUPS=0`. Render يضبط `PORT` تلقائيًا.
+- Free web service قد ينام بعد عدم النشاط ونظام ملفاته مؤقت؛ تخزين البيانات يبقى في Neon. خطة Free مناسبة لمعاينة جامعية ولا تقدم ضمانات تشغيل دائم أو SLA.
+- فحص Git قبل الحفظ: `main` مربوط بـ`origin/main` في المستودع المعتمد. لا توجد قواعد SQLite أو backups أو `.venv` ضمن الملفات tracked. `.env.example` يحتوي placeholders. ملفات أداة التحقق القديمة غير مضمنة في تغييرات النشر.
+- لم تُنشأ خدمة Render ولم يحدث deploy بعد. الخطوة التالية ربط GitHub، إدخال رابط Neon pooled كسر في Render، واعتماد Blueprint ثم مراجعة `/api/ready` والسجلات.
 
 ## 15. رسالة جاهزة لمحادثة جديدة
 
-اقرأ PROJECT_HANDOFF.md وREADME.md وملفي PDF في docs. اعتمد هذا المجلد للتطوير. افحص الكود وشغّل الاختبارات قبل التعديل. النسخة المحلية تستخدم SQLite وبيانات اصطناعية، والهدف نشرها على Azure بعد توفر الحساب. تابع من الأولويات التالية وحدّث هذا الملف عند تغير حالة المشروع. لا تنشئ موارد مدفوعة دون مراجعة التكلفة والصلاحيات.
+اقرأ PROJECT_HANDOFF.md وREADME.md. اعتمد هذا المجلد `E:\CrisisSync_Enhanced` والمستودع `zainahassouna74-cpu/CrisisSync`. Neon migration وSeed مكتملان؛ بياناتها اصطناعية. إعداد Render محفوظ في `render.yaml` ولم يُنشأ deploy بعد. لا تعد تنفيذ migration أو seed، ولا ترفع قواعد SQLite أو ملفات الأسرار.
 
 
 
