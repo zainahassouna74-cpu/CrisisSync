@@ -92,6 +92,28 @@ async function getAttempts(id){
   return reports.find(report=>report.id===id)?.attempts||0;
 }
 
+async function submissionFailure(response){
+  if(response.status===403)return "رمز المخيم غير صحيح أو لا يطابق المخيم المختار. تحقق من الرمز المحفوظ للبلاغ.";
+  if(response.status===409)return "تعارض في مفتاح منع التكرار. قد تكون محاولة سابقة وصلت ببيانات مختلفة؛ تحقق من البلاغ قبل إعادة الإرسال.";
+  if(response.status===413)return "حجم البلاغ أكبر من الحد المسموح. اختصر الوصف ثم راجع البلاغ قبل إعادة الإرسال.";
+  if(response.status===429){
+    const retryAfter=Number(response.headers.get("Retry-After"))||60;
+    return "طلبات كثيرة. انتظر "+retryAfter+" ثانية ثم أعد المحاولة.";
+  }
+  if(response.status===422){
+    const body=await response.json().catch(()=>null);
+    if(body?.detail==="Invalid Idempotency-Key")return "تعذر إنشاء مفتاح الإرسال. احفظ البلاغ كمسودة ثم أعد المحاولة.";
+    const fieldNames={camp_id:"المخيم",access_code:"رمز المخيم",category:"نوع الحادث",title:"عنوان البلاغ",
+      description:"وصف الحادث",severity:"الشدة",urgency:"الإلحاح",impact:"التأثير",
+      vulnerability:"الهشاشة",escalation_risk:"خطر التصاعد",immediate_danger:"الخطر الفوري"};
+    const fields=[...new Set((Array.isArray(body?.detail)?body.detail:[])
+      .map(item=>Array.isArray(item.loc)?fieldNames[item.loc[item.loc.length-1]]:null).filter(Boolean))];
+    return fields.length?"تحقق من الحقول التالية: "+fields.join("، ")+".":"بيانات البلاغ غير صالحة أو غير مكتملة. راجع الحقول المطلوبة.";
+  }
+  if(response.status>=500)return "حدث خطأ في الخادم أثناء حفظ البلاغ. بقي محفوظًا محليًا؛ تحقق من حالته قبل تكرار الإرسال.";
+  return "رفض الخادم البلاغ (HTTP "+response.status+"). بقي محفوظًا محليًا.";
+}
+
 async function sendPending(report){
   if(!navigator.onLine)return;
   report.status="sending";report.attempts=(report.attempts||0)+1;await CrisisSyncOffline.put(report);
@@ -100,21 +122,24 @@ async function sendPending(report){
     const headers={"Content-Type":"application/json","Idempotency-Key":report.id};
     const response=await fetch("/api/incidents",{method:"POST",headers,body:JSON.stringify(report.data),
       signal:AbortSignal.timeout(20000)});
-    if(response.status===429){
-      const retryAfter=Number(response.headers.get("Retry-After"))||Math.min(60,2**Math.min(report.attempts,6));
+    if(!response.ok){
       report.status="failed";
-      report.error="تجاوز الحد المسموح مؤقتًا. ستعاد المحاولة تلقائيًا بعد "+retryAfter+" ثانية.";
-      report.nextAttempt=Date.now()+retryAfter*1000;
+      report.error=await submissionFailure(response);
+      if(response.status===429){
+        const retryAfter=Number(response.headers.get("Retry-After"))||Math.min(60,2**Math.min(report.attempts,6));
+        report.nextAttempt=Date.now()+retryAfter*1000;
+      }
       await CrisisSyncOffline.put(report);await renderPending();return;
     }
-    if(!response.ok)throw Error(await response.text());
     const created=await response.json();
     await CrisisSyncOffline.remove(report.id);
     reference(created.tracking_id);
     await renderPending();
     message("تم إرسال البلاغ وتأكيد الخادم.");
   }catch(error){
-    report.status="failed";report.error="تعذر الإرسال. سيبقى البلاغ محليًا.";report.updatedAt=Date.now();
+    report.status="failed";
+    report.error=error?.name==="TimeoutError"?"انتهت مهلة الاتصال. بقي البلاغ محليًا؛ تحقق من حالته قبل إعادة الإرسال.":"تعذر الاتصال بخادم البلاغات. تحقق من الشبكة؛ بقي البلاغ محليًا.";
+    report.updatedAt=Date.now();
     await CrisisSyncOffline.put(report);await renderPending();
   }
 }

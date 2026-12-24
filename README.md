@@ -73,6 +73,8 @@ Set or confirm these service environment variables:
 
 Neon migrations and synthetic seed have already been completed; do not run either during application startup or deployment. Free web service filesystems are ephemeral and services can spin down while idle, so SQLite and local backups are not suitable for deployed data. The application uses Neon for persistent data. Render documents Free as intended for testing, hobby projects, or previews rather than production guarantees.
 
+The current `camps` schema has no separate identifier column, so public camp identifiers are stored with the display name (for example, `مخيم جباليا — JAB-01`). Keep the independent camp access codes secret. The Neon camp update and seed scripts write generated codes only to `%LOCALAPPDATA%\CrisisSync\camp_access_codes.txt`; they never print code values. Incident data and dashboard statistics remain synthetic academic demonstration data.
+
 ### Phase 8A actual local Docker/PostgreSQL result
 
 Docker Desktop and Docker Compose completed an isolated `crisissync_phase8a` build using the local `postgres:16-alpine` image and an approved `python:3.11-slim` pull. The application container is non-root and passed `/api/health` and `/api/ready`; migrations 0000 through 0002 reached `0002_phase7_idempotency` on fresh isolated PostgreSQL. Synthetic display data was loaded only into that isolated database.

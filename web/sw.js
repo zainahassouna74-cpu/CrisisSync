@@ -1,5 +1,5 @@
-const CACHE = "crisissync-pwa-v7";
-const SHELL = ["/", "/index.html", "/style.css?v=5", "/app.js?v=5",
+const CACHE = "crisissync-pwa-v8";
+const SHELL = ["/", "/index.html", "/style.css?v=5", "/app.js?v=6",
   "/offline.js?v=7", "/metrics.js?v=5", "/priority.js?v=5", "/charts.js?v=5",
   "/dashboard.js?v=5", "/camp.svg", "/manifest.webmanifest"];
 

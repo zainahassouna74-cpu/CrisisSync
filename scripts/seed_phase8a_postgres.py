@@ -8,6 +8,7 @@ import os
 import random
 import secrets
 from datetime import datetime, timedelta
+from pathlib import Path
 
 import psycopg
 from sqlalchemy import create_engine
@@ -53,11 +54,11 @@ STATUS_COUNTS = {
 }
 CATEGORIES = ["Flooding", "Sewage", "Waste", "Shelter", "Other"]
 CAMPS = [
-    ("مخيم الشاطئ التجريبي", "قطاع تجريبي 1"),
-    ("مخيم الوسطى التجريبي", "قطاع تجريبي 2"),
-    ("مخيم الجنوب التجريبي", "قطاع تجريبي 3"),
-    ("مخيم الساحل التجريبي", "قطاع تجريبي 4"),
-    ("مخيم الروابي التجريبي", "قطاع تجريبي 5"),
+    ("مخيم جباليا — JAB-01", "جباليا"),
+    ("مخيم الشاطئ — BCH-02", "الشاطئ"),
+    ("مخيم النصيرات — NUS-03", "النصيرات"),
+    ("مخيم خان يونس — KNY-04", "خان يونس"),
+    ("مخيم رفح — RAF-05", "رفح"),
 ]
 ORG_NAMES = [
     "مؤسسة المياه التجريبية",
@@ -100,6 +101,36 @@ def seed_title(index: int) -> str:
     return f"[{MARK}-{index:03d}] {title}"
 
 
+def local_codes_path():
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if not local_app_data:
+        raise RuntimeError("LOCALAPPDATA is unavailable; refusing to discard generated camp access codes.")
+    directory = Path(local_app_data) / "CrisisSync"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory / "camp_access_codes.txt"
+
+
+def save_camp_codes(path, camps, access_codes):
+    content = "CrisisSync Enhanced — camp access codes\nKeep this local and private.\n\n"
+    content += "\n".join(f"{camp_name}\n{camp_name.rsplit('—', 1)[-1].strip()} access code: {code}"
+                        for (camp_name, _), code in zip(camps, access_codes))
+    created = False
+    try:
+        with path.open("x", encoding="utf-8", newline="\n") as file:
+            created = True
+            file.write(content + "\n")
+            file.flush()
+            os.fsync(file.fileno())
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    except Exception:
+        if created:
+            path.unlink(missing_ok=True)
+        raise
+
+
 def verify_target(raw: str) -> tuple[str, object]:
     url = make_url(raw)
     host = url.host or ""
@@ -134,7 +165,7 @@ def verify_target(raw: str) -> tuple[str, object]:
 
 
 def existing_seed_state(db):
-    camp_names = [f"{name} | {MARK}" for name, _ in CAMPS]
+    camp_names = [name for name, _ in CAMPS]
     org_codes = [f"{MARK}-ORG-{i}" for i in range(1, 6)]
     incident_titles = [seed_title(i) for i in range(1, 151)]
     camp_count = db.query(Camp).filter(Camp.name.in_(camp_names)).count()
@@ -145,7 +176,7 @@ def existing_seed_state(db):
 
 
 def verify_seed(db) -> dict[str, int]:
-    camp_names = [f"{name} | {MARK}" for name, _ in CAMPS]
+    camp_names = [name for name, _ in CAMPS]
     org_codes = [f"{MARK}-ORG-{i}" for i in range(1, 6)]
     incident_titles = [seed_title(i) for i in range(1, 151)]
     camps = db.query(Camp).filter(Camp.name.in_(camp_names)).all()
@@ -213,6 +244,8 @@ def main() -> None:
     sa_url, _parsed = verify_target(raw)
     engine = create_engine(sa_url, pool_pre_ping=True)
     Session = sessionmaker(bind=engine, expire_on_commit=False)
+    codes_path = None
+    created_codes_file = False
     try:
         with Session() as db:
             state = existing_seed_state(db)
@@ -228,11 +261,18 @@ def main() -> None:
             if any(state) or existing_rows:
                 raise RuntimeError(f"Non-empty or partial seed state {state}; refusing to add duplicate or mix datasets.")
 
+            codes_path = local_codes_path()
+            if codes_path.exists():
+                raise RuntimeError("Local camp access-code file already exists; refusing to overwrite it.")
+
             rng = random.Random(SEED)
             base_time = datetime(2026, 12, 10, 8, 0, 0)
-            camp_rows = [Camp(name=f"{name} | {MARK}", location=location,
-                              access_code_hash=hash_secret(secrets.token_urlsafe(24)))
-                         for name, location in CAMPS]
+            access_codes = [secrets.token_urlsafe(24) for _ in CAMPS]
+            while len(set(access_codes)) != len(access_codes):
+                access_codes = [secrets.token_urlsafe(24) for _ in CAMPS]
+            camp_rows = [Camp(name=name, location=location,
+                              access_code_hash=hash_secret(code))
+                         for (name, location), code in zip(CAMPS, access_codes)]
             db.add_all(camp_rows)
             db.flush()
             coordinators = {}
@@ -336,8 +376,14 @@ def main() -> None:
 
             db.flush()
             report = verify_seed(db)
+            save_camp_codes(codes_path, CAMPS, access_codes)
+            created_codes_file = True
             db.commit()
-        print(f"synthetic seed committed; verified={report}", flush=True)
+        print(f"synthetic seed committed; verified={report}; camp codes saved locally to {codes_path}; values were not printed", flush=True)
+    except Exception:
+        if created_codes_file and codes_path and codes_path.exists():
+            codes_path.unlink(missing_ok=True)
+        raise
     finally:
         engine.dispose()
 
