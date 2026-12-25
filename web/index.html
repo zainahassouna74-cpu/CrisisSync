@@ -4,7 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#142B3D">
 <title>CrisisSync | تنسيق بلاغات المخيمات</title>
-<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css?v=6"><script src="/offline.js?v=9" defer></script><script src="/metrics.js?v=6" defer></script><script src="/app.js?v=12" defer></script><script src="/priority.js?v=6" defer></script><script src="/charts.js?v=5" defer></script><script src="/dashboard.js?v=5" defer></script>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css?v=7"><script src="/offline.js?v=9" defer></script><script src="/metrics.js?v=6" defer></script><script src="/app.js?v=13" defer></script><script src="/priority.js?v=6" defer></script><script src="/charts.js?v=5" defer></script><script src="/dashboard.js?v=5" defer></script>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" class="sprite">
@@ -51,7 +51,7 @@
 <button id="sync-pending" type="button" class="primary">إعادة محاولة إرسال المعلّق</button>
 </section>
 <section id="report">
-<form id="report-form" class="layout">
+<form id="report-form" method="post" class="layout">
 <div class="panel stack">
 <h2><svg><use href="#add"/></svg>تفاصيل الحادث</h2>
 <label>المخيم<select name="camp_id" id="camps" required><option value="">اختر المخيم</option></select></label>
@@ -61,7 +61,7 @@
 <label>موقع المشكلة أو أقرب معلم<input name="problem_location" maxlength="200" placeholder="مثال: بجانب نقطة المياه 2"></label>
 <label>وقت حدوث المشكلة (اختياري)<input name="occurred_at" type="datetime-local"></label>
 <label>وصف المشكلة<textarea name="description" minlength="3" maxlength="2000" required placeholder="صف المشكلة دون ذكر أسماء أو أرقام تواصل داخل الوصف"></textarea></label>
-<p class="privacy-note">نسخة أكاديمية تجريبية ببيانات اصطناعية وليست خدمة طوارئ رسمية. لا تدخل بيانات شخصية حقيقية. عند وجود خطر مباشر، اتصل بخدمات الطوارئ المحلية.</p>
+<p class="privacy-hint">نموذج أكاديمي تجريبي (ليس خدمة طوارئ رسمية) — استخدم بيانات اصطناعية فقط.</p>
 <details><summary>بيانات تواصل اختيارية</summary><p>لا تُحفظ هذه الحقول محليًا عند انقطاع الاتصال. تُشفّر عند إرسالها، ولا يطّلع عليها إلا المختص المخوّل عند الحاجة. استخدم بيانات اصطناعية فقط ولا تكتب رقم هوية حقيقيًا أو عنوانًا دقيقًا.</p>
 <label>الاسم (اختياري)<input name="reporter_name" maxlength="120" autocomplete="name"></label>
 <label>رقم الجوال (اختياري)<input name="reporter_phone" maxlength="40" autocomplete="tel" inputmode="tel" dir="ltr"></label>
@@ -76,11 +76,11 @@
 <div class="panel narrow stack">
 <h2><svg><use href="#search"/></svg>متابعة الحالة</h2>
 <div id="saved" hidden><b>آخر رقم محفوظ في هذه الجلسة</b><bdi id="reference"></bdi><div class="row"><button id="copy"><svg><use href="#icon-copy"/></svg>نسخ الرقم</button><button id="forget">مسح الرقم</button></div></div>
-<form id="track-form" class="stack"><label>رقم التتبع<input name="tracking" dir="ltr" maxlength="128" required autocomplete="off"></label><button class="primary">عرض الحالة</button></form>
+<form id="track-form" method="post" class="stack"><label>رقم التتبع<input name="tracking" dir="ltr" maxlength="128" required autocomplete="off"></label><button class="primary">عرض الحالة</button></form>
 <div id="result" role="status" hidden></div>
 </div></section>
 <section id="staff" hidden>
-<form id="login-form" class="panel narrow stack"><h2><svg><use href="#users"/></svg>تسجيل دخول الفريق</h2>
+<form id="login-form" method="post" class="panel narrow stack"><h2><svg><use href="#users"/></svg>تسجيل دخول الفريق</h2>
 <label>اسم المستخدم<input name="username" required autocomplete="username"></label>
 <label>كلمة المرور<input name="password" type="password" required autocomplete="current-password"></label>
 <button class="primary">تسجيل الدخول</button></form>
@@ -109,7 +109,7 @@
 <div id="listing">
 <div class="panel stack">
 <div class="pair"><h2 id="listTitle">البلاغات</h2><input id="filter" type="search" aria-label="بحث في البلاغات" placeholder="البحث بالعنوان أو الوصف أو نوع الحادث"></div>
-<div id="incidents"></div></div></div></div></div>
+<div id="incidents"></div></div></div></div>
 </div>
 <div id="org-dashboard" hidden>
 <div class="org-toolbar row"><div><h2 id="org-name">لوحة المؤسسة الإنسانية</h2><p id="org-profile"></p></div><div class="row"><button id="org-refresh"><svg><use href="#icon-refresh"/></svg>تحديث</button><details class="account-menu"><summary>الحساب الشخصي</summary><div class="account-menu-items"><button type="button" data-open-account="profile">الملف الشخصي</button><button type="button" data-open-account="settings">إعدادات الحساب</button><button type="button" data-open-account="security">الأمان والخصوصية</button><button type="button" data-open-account="notifications">الإشعارات الحالية</button><button type="button" id="org-account-logout">تسجيل الخروج</button></div></details></div></div>
@@ -127,8 +127,8 @@
 <div class="account-dialog-head"><h2 id="account-dialog-title">الحساب الشخصي</h2><button type="button" id="account-close" aria-label="إغلاق">إغلاق</button></div>
 <p id="account-identity" class="privacy-note"></p>
 <nav class="account-tabs" aria-label="إعدادات الحساب"><button type="button" data-account-tab="profile">الملف الشخصي وإعدادات الحساب</button><button type="button" data-account-tab="security">الأمان والخصوصية</button><button type="button" data-account-tab="notifications">الإشعارات الحالية</button></nav>
-<section data-account-section="profile" class="stack"><form id="account-profile-form" class="stack"><label>الاسم الشخصي<input name="full_name" maxlength="120" autocomplete="name"></label><label>اسم المستخدم<input name="username" minlength="3" maxlength="100" autocomplete="username" required></label><label>كلمة المرور الحالية للتأكيد<input name="current_password" type="password" autocomplete="current-password" required></label><button class="primary">حفظ بيانات الحساب</button></form></section>
-<section data-account-section="security" class="stack" hidden><h3>تغيير كلمة المرور</h3><form id="account-password-form" class="stack"><label>كلمة المرور الحالية<div class="password-row"><input name="current_password" type="password" autocomplete="current-password" required><button type="button" data-toggle-password>إظهار</button></div></label><label>كلمة المرور الجديدة<div class="password-row"><input id="new-account-password" name="new_password" type="password" minlength="12" autocomplete="new-password" required><button type="button" data-toggle-password>إظهار</button></div></label><meter id="password-strength" min="0" max="4" value="0" aria-label="قوة كلمة المرور"></meter><p id="password-strength-text" role="status">أدخل كلمة مرور جديدة</p><label>تأكيد كلمة المرور الجديدة<div class="password-row"><input name="confirm_password" type="password" minlength="12" autocomplete="new-password" required><button type="button" data-toggle-password>إظهار</button></div></label><p>12 حرفًا على الأقل مع أحرف كبيرة وصغيرة ورقم ورمز. ستُنهى الجلسات الحالية بعد الحفظ.</p><button class="primary">حفظ كلمة المرور</button></form></section>
+<section data-account-section="profile" class="stack"><form id="account-profile-form" method="post" class="stack"><label>الاسم الشخصي<input name="full_name" maxlength="120" autocomplete="name"></label><label>اسم المستخدم<input name="username" minlength="3" maxlength="100" autocomplete="username" required></label><label>كلمة المرور الحالية للتأكيد<input name="current_password" type="password" autocomplete="current-password" required></label><button class="primary">حفظ بيانات الحساب</button></form></section>
+<section data-account-section="security" class="stack" hidden><h3>تغيير كلمة المرور</h3><form id="account-password-form" method="post" class="stack"><label>كلمة المرور الحالية<div class="password-row"><input name="current_password" type="password" autocomplete="current-password" required><button type="button" data-toggle-password>إظهار</button></div></label><label>كلمة المرور الجديدة<div class="password-row"><input id="new-account-password" name="new_password" type="password" minlength="12" autocomplete="new-password" required><button type="button" data-toggle-password>إظهار</button></div></label><meter id="password-strength" min="0" max="4" value="0" aria-label="قوة كلمة المرور"></meter><p id="password-strength-text" role="status">أدخل كلمة مرور جديدة</p><label>تأكيد كلمة المرور الجديدة<div class="password-row"><input name="confirm_password" type="password" minlength="12" autocomplete="new-password" required><button type="button" data-toggle-password>إظهار</button></div></label><p>12 حرفًا على الأقل مع أحرف كبيرة وصغيرة ورقم ورمز. ستُنهى الجلسات الحالية بعد الحفظ.</p><button class="primary">حفظ كلمة المرور</button></form></section>
 <section data-account-section="notifications" class="stack" hidden><h3>الإشعارات الحالية</h3><div id="account-notifications"></div></section>
 </dialog>
 <footer><svg><use href="#mark"/></svg>نسخة أكاديمية تجريبية. تجنّب البيانات الشخصية. عند وجود خطر فوري تواصل مع خدمات الطوارئ المحلية.</footer>

@@ -6,7 +6,7 @@ const categories = {Waste:"تراكم النفايات",Sewage:"الصرف ال�
 const citizenCategories = Object.fromEntries(Object.entries(categories).filter(([value])=>!['Flood','Water'].includes(value)));
 const categoryIcons={Waste:"Waste",Sewage:"Sewage",WaterShortage:"WaterShortage",WaterContamination:"WaterContamination",Flooding:"Flooding",Shelter:"Shelter",FoodShortage:"FoodShortage",MedicalSupplies:"MedicalSupplies",HealthEnvironment:"HealthEnvironment",Power:"Power",Hygiene:"Hygiene",Other:"Other"};
 const pages = {
-  report:["تقديم بلاغ جديد","صف الحادث وحدّد مستوى الخطر لمساعدة الفريق على الاستجابة."],
+  report:["تقديم بلاغ جديد","صف المشكلة ومكانها. يراجع المختصون مستوى الخطورة."],
   track:["تتبّع بلاغ","أدخل رقم التتبع للاطّلاع على حالة البلاغ وآخر تحديث."],
   staff:["بوابة الفريق","لمنسقي المخيمات وفرق الاستجابة المخوّلين."]
 };
@@ -221,7 +221,6 @@ async function logout(secure=true){
   $("summary").replaceChildren();
   tab("staff");
 }
-$("logout").onclick=async()=>{await logout();message("تم تسجيل الخروج");};
 
 const accountDialog=$("account-dialog");
 function showAccountSection(name){
@@ -266,7 +265,7 @@ async function api(path,data,method="GET",privateRequest=false){
   if(privateRequest)headers.Authorization="Bearer "+token;
   let res;
   try{
-    res=await fetch("/api"+path,{method,headers,body:JSON.stringify(data),signal:AbortSignal.timeout(20000)});
+    res=await fetch("/api"+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),signal:AbortSignal.timeout(20000)});
   }catch{
     throw Error(method==="GET"?"تعذر الاتصال بالخدمة. تحقق من الشبكة وحاول مجددًا.":"تعذّر تأكيد العملية. تحقق من النتيجة قبل إعادة المحاولة.");
   }
@@ -311,13 +310,23 @@ function radio(parent,name,value,text,checked=false,iconId=value){
 }
 for(const [value,text] of Object.entries(citizenCategories))radio($("categories"),"category",value,text,false,categoryIcons[value]);
 async function loadCamps(){
+  const select=$("camps");
   $("retry").hidden=true;
+  select.replaceChildren(new Option("جارٍ تحميل المخيمات…",""));
+  select.disabled=true;
   try{
     const camps=await api("/camps");
-    if(!camps.length)throw Error("لا توجد مخيمات متاحة.");
-    for(const c of camps)$("camps").add(new Option(c.name,c.id));
+    if(!Array.isArray(camps)||!camps.length)throw Error("لا توجد مخيمات متاحة حاليًا.");
+    select.replaceChildren(new Option("اختر المخيم",""));
+    for(const c of camps)select.add(new Option(c.name,c.id));
+    select.disabled=false;
     message();
-  }catch(e){$("retry").hidden=false;if(active==="report")message(e.message,true);}
+  }catch(e){
+    select.replaceChildren(new Option("تعذر تحميل المخيمات",""));
+    select.disabled=false;
+    $("retry").hidden=false;
+    if(active==="report")message((e?.message||"تعذر تحميل قائمة المخيمات.")+" قد يكون الخادم في وضع التشغيل الأولي؛ أعد المحاولة خلال لحظات.",true);
+  }
 }
 $("retry").onclick=loadCamps;
 loadCamps();
@@ -382,7 +391,8 @@ form("login-form",async data=>{
   role=user.role;
   $("login-form").reset();
   $("login-form").hidden=true;
-  $("dashboard").hidden=false;
+  $("dashboard").hidden=role==="humanitarian_org";
+  $("org-dashboard").hidden=role!=="humanitarian_org";
   tab("staff");
   await refresh();
 });

@@ -29,7 +29,6 @@ h1{font-size:32px;margin-bottom:4px}
 p,footer{color:var(--muted)}
 .hero p{color:#31595c}
 .layout,.pair,#summary,#categories,.scale{display:grid;gap:18px;grid-template-columns:repeat(2,minmax(0,1fr))}
-.layout{grid-template-columns:minmax(0,1.45fr) minmax(390px,1fr);gap:20px}
 .panel,#summary>div{background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 5px 16px #142b3d05}
 .stack{display:flex;flex-direction:column;gap:16px;min-width:0}
 h2{font-size:21px}
@@ -37,6 +36,7 @@ h2 svg{background:#e5f7ef;color:var(--dark);padding:8px;width:38px;height:38px;b
 label,legend{font-weight:600;min-width:0}
 fieldset,legend{padding:0;border:0;min-width:0}
 input:not([type=radio],[type=checkbox]),textarea,select{display:block;width:100%;border:1px solid #cbd9de;background:white;padding:9px 12px;min-height:46px;font-weight:400}
+select{height:46px;line-height:normal}
 label :is(input,textarea,select),#categories{margin-top:6px}
 textarea{min-height:92px;resize:vertical}
 #categories,.scale{grid-template-columns:repeat(5,minmax(0,1fr));gap:7px}
@@ -75,8 +75,8 @@ summary svg{color:var(--teal)}
 details .stack{padding:16px;margin-bottom:18px;background:#f5f9fa;border-radius:12px}
 details p{white-space:pre-wrap}
 @media(max-width:960px){
-.layout{grid-template-columns:1fr}
-.hero{background-size:46% auto}
+.hero{background-size:38% auto;padding-inline-end:36%}
+.hero div{width:100%}
 nav{gap:0}nav button{padding:8px}
 }
 @media(max-width:720px){
@@ -183,7 +183,7 @@ body:has(#dashboard:not([hidden])):has(#staff:not([hidden])) .hero{min-height:10
 .org-danger{width:max-content;padding:4px 8px;border-radius:999px;background:#821c29;color:white}
 .org-details{padding:10px;border-radius:10px;background:#f5f9fa;color:var(--muted)}
 #org-profile{color:var(--muted);font-size:14px}
-.account-menu{position:relative;z-index:5}.account-menu summary{cursor:pointer;list-style:none;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff;color:var(--ink);font-weight:700}.account-menu-items{position:absolute;inset-inline-end:0;top:calc(100% + 6px);min-width:210px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #102f3d22;display:grid;gap:5px}.account-menu-items button{text-align:start}.account-dialog{width:min(620px,calc(100% - 28px));max-height:88vh;border:0;border-radius:18px;padding:22px;color:var(--ink);box-shadow:0 22px 60px #102f3d44}.account-dialog::backdrop{background:#102f3d88}.account-dialog-head,.account-tabs,.password-row{display:flex;align-items:center;justify-content:space-between;gap:10px}.account-tabs{justify-content:flex-start;flex-wrap:wrap;margin:12px 0 20px}.password-row input{flex:1;min-width:0}.account-dialog section{margin-top:12px}.account-dialog meter{width:100%;height:12px}.account-dialog [hidden]{display:none!important}
+.account-menu{position:relative;z-index:5}.account-menu summary{cursor:pointer;list-style:none;border:1px solid var(--line);border-radius:12px;padding:10px 14px;background:#fff;color:var(--navy);font-weight:700}.account-menu-items{position:absolute;inset-inline-end:0;top:calc(100% + 6px);min-width:210px;padding:8px;background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:0 12px 32px #102f3d22;display:grid;gap:5px}.account-menu-items button{text-align:start}.account-dialog{width:min(620px,calc(100% - 28px));max-height:88vh;border:0;border-radius:18px;padding:22px;color:var(--navy);box-shadow:0 22px 60px #102f3d44}.account-dialog::backdrop{background:#102f3d88}.account-dialog-head,.account-tabs,.password-row{display:flex;align-items:center;justify-content:space-between;gap:10px}.account-tabs{justify-content:flex-start;flex-wrap:wrap;margin:12px 0 20px}.password-row input{flex:1;min-width:0}.account-dialog section{margin-top:12px}.account-dialog meter{width:100%;height:12px}.account-dialog [hidden]{display:none!important}
 @media(max-width:980px){.org-columns{grid-template-columns:1fr}}
 @media(max-width:720px){.org-metrics{grid-template-columns:repeat(3,1fr)}.org-metrics>div{padding:10px;font-size:13px}.org-columns{grid-template-columns:1fr}}
 .duplicate-alert{padding:14px;border:1px solid #e6bd68;border-radius:14px;background:#fff9eb}
@@ -253,6 +253,7 @@ body:has(#dashboard:not([hidden])):has(#staff:not([hidden])) .hero p{font-size:1
 summary .urgent svg{color:white}
 /* Phase 9 citizen privacy and cluster status additions */
 .privacy-note{border-inline-start:4px solid #168a80;background:#d1f2e5;padding:1rem;border-radius:.75rem;line-height:1.7}
+.privacy-hint{margin:0;padding:8px 12px;border-inline-start:3px solid var(--teal);background:#f2faf7;border-radius:8px;font-size:14px;color:var(--muted);line-height:1.5}
 .org-danger,.risk-critical{color:#7f1d1d;background:#fee2e2;font-weight:700;border-radius:999px;padding:.3rem .65rem}
 .risk-high{color:#7c2d12;background:#ffedd5}.risk-medium{color:#713f12;background:#fef9c3}.risk-low{color:#14532d;background:#dcfce7}
 .risk-bar{height:.55rem;background:#e5e7eb;border-radius:1rem;overflow:hidden}.risk-bar>span{display:block;height:100%;background:#168a80}
@@ -268,7 +269,7 @@ summary .urgent svg{color:white}
 #categories{grid-template-columns:repeat(4,minmax(0,1fr));align-items:stretch}
 #categories label{min-height:112px;height:100%;justify-content:center;padding:12px 8px;line-height:1.35;text-align:center;overflow-wrap:anywhere}
 #categories svg{width:28px;height:28px;flex:none}
-#report-form input[type="datetime-local"]{direction:ltr;text-align:left;font-variant-numeric:tabular-nums}
+#report-form input[type="datetime-local"]{text-align:right;font-variant-numeric:tabular-nums}
 #report-form details{border:1px solid var(--line);border-radius:12px;padding:0 14px 14px;background:#f8fbfb}
 #report-form details summary{font-weight:700}
 #report-form details>p{margin:0 0 12px;line-height:1.65}
