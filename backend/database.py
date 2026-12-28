@@ -1,32 +1,32 @@
-import os
-from sqlalchemy import create_engine, event
-from sqlalchemy.orm import declarative_base, sessionmaker
+"""PostgreSQL connection."""
+from sqlalchemy import create_engine
+from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
-APP_ENV = os.getenv("APP_ENV", "").strip().lower()
-DATABASE_URL = os.getenv("DATABASE_URL")
+from .config import DATABASE_URL
+
+
+def driver_url(url: str) -> str:
+    """Hosting providers give postgres:// links; SQLAlchemy needs the driver name."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 if not DATABASE_URL:
-    if APP_ENV == "test":
-        raise RuntimeError("APP_ENV=test requires an explicit DATABASE_URL; default databases are prohibited.")
-    DATABASE_URL = "sqlite:///./crisissync.db"
-if DATABASE_URL.startswith("postgres://"):
-    DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql+psycopg://", 1)
-if DATABASE_URL.startswith("postgresql://"):
-    DATABASE_URL = DATABASE_URL.replace("postgresql://", "postgresql+psycopg://", 1)
-engine = create_engine(DATABASE_URL, pool_pre_ping=True,
-    connect_args={"check_same_thread": False} if DATABASE_URL.startswith("sqlite") else {})
+    raise RuntimeError("DATABASE_URL is required. See .env.example")
 
-if DATABASE_URL.startswith("sqlite"):
-    @event.listens_for(engine, "connect")
-    def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
+# pool_pre_ping replaces connections that Neon closed while idle.
+engine = create_engine(driver_url(DATABASE_URL), pool_pre_ping=True, pool_size=5, max_overflow=5,
+                       connect_args={"connect_timeout": 10, "prepare_threshold": None})
+SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
-SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
-Base = declarative_base()
+
+class Base(DeclarativeBase):
+    pass
+
 
 def get_db():
+    """One session per request. Anything not committed is rolled back."""
     with SessionLocal() as db:
         yield db
-
-

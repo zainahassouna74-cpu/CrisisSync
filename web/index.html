@@ -1,140 +1,197 @@
 <!doctype html>
 <html lang="ar" dir="rtl">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#142B3D">
-<title>CrisisSync | تنسيق بلاغات المخيمات</title>
-<link rel="manifest" href="/manifest.webmanifest"><link rel="stylesheet" href="/style.css?v=7"><script src="/offline.js?v=9" defer></script><script src="/metrics.js?v=6" defer></script><script src="/app.js?v=13" defer></script><script src="/priority.js?v=6" defer></script><script src="/charts.js?v=5" defer></script><script src="/dashboard.js?v=5" defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light only">
+<meta name="theme-color" content="#0B4650">
+<meta name="description" content="منصة أكاديمية تجريبية لبلاغات المخيمات وتنسيق الاستجابة">
+<title>CrisisSync | بلاغات المخيمات وتنسيق الاستجابة</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/camp.svg" type="image/svg+xml">
+<link rel="preload" href="/readex-arabic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+<script src="/icons.js" defer></script>
+<script src="/app.js" defer></script>
+<script src="/register.js" defer></script>
+<script src="/stats.js" defer></script>
+<script src="/map.js" defer></script>
+<script src="/portal.js" defer></script>
 </head>
 <body>
-<svg width="0" height="0" aria-hidden="true" class="sprite">
-<symbol id="mark" viewBox="0 0 24 24"><path d="M12 2 21 6V12Q21 18 12 22Q3 18 3 12V6Z M6 12H9L11 8 13 16 15 12H18"/></symbol>
-<symbol id="add" viewBox="0 0 24 24"><path d="M5 3H19V21H5Z M9 12H15 M12 9V15"/></symbol>
-<symbol id="search" viewBox="0 0 24 24"><path d="M18 10A7 7 0 1 1 4 10A7 7 0 1 1 18 10M16 15L21 20"/></symbol>
-<symbol id="users" viewBox="0 0 24 24"><path d="M13 8A4 4 0 1 1 5 8A4 4 0 1 1 13 8M2 21Q2 14 9 14T16 21M16 5Q22 8 16 12M18 15Q22 16 22 21"/></symbol>
-<symbol id="Flooding" viewBox="0 0 24 24"><path d="M2 6Q5 3 9 6T16 6T22 6M2 12Q5 9 9 12T16 12T22 12M2 18Q5 15 9 18T16 18T22 18"/></symbol>
-<symbol id="Sewage" viewBox="0 0 24 24"><path d="M12 2Q5 11 5 14A7 7 0 0 0 19 14Q19 11 12 2ZM9 14Q9 17 12 18"/></symbol>
-<symbol id="Waste" viewBox="0 0 24 24"><path d="M3 6H21M9 6V3H15V6M5 6L7 21H17L19 6M10 10V17M14 10V17"/></symbol>
-<symbol id="Shelter" viewBox="0 0 24 24"><path d="M2 20L14 3M22 20L10 3M4 20H20M8 20L12 13 16 20"/></symbol>
-<symbol id="Other" viewBox="0 0 24 24"><path d="M4 4H10V10H4ZM14 4H20V10H14ZM4 14H10V20H4ZM14 14H20V20H14Z"/></symbol>
-<symbol id="WaterShortage" viewBox="0 0 24 24"><path d="M12 2Q5 11 5 14A7 7 0 0 0 19 14Q19 11 12 2ZM12 10V18M8 14H16"/></symbol>
-<symbol id="WaterContamination" viewBox="0 0 24 24"><path d="M12 2Q5 11 5 14A7 7 0 0 0 19 14Q19 11 12 2ZM9 12L15 18M15 12L9 18"/></symbol>
-<symbol id="FoodShortage" viewBox="0 0 24 24"><path d="M4 10H20L18 21H6ZM3 7H21M8 7Q8 3 12 3T16 7"/></symbol>
-<symbol id="MedicalSupplies" viewBox="0 0 24 24"><path d="M9 3H15V9H21V15H15V21H9V15H3V9H9Z"/></symbol>
-<symbol id="HealthEnvironment" viewBox="0 0 24 24"><path d="M12 3L22 21H2ZM12 9V14M12 17V17.2"/></symbol>
-<symbol id="Power" viewBox="0 0 24 24"><path d="M13 2L5 13H11L10 22 19 10H13Z"/></symbol>
-<symbol id="Hygiene" viewBox="0 0 24 24"><path d="M12 3V13M7 6L12 11 17 6M5 15Q12 12 19 15L17 21H7Z"/></symbol>
-<symbol id="bars" viewBox="0 0 24 24"><path d="M4 19V14M10 19V10M16 19V6M22 19V2"/></symbol>
-<symbol id="send" viewBox="0 0 24 24"><path d="M21 3L2 11 10 14 13 22ZM10 14L21 3"/></symbol>
-<symbol id="alert" viewBox="0 0 24 24"><path d="M12 3L22 21H2ZM12 10V14M12 17V17.2"/></symbol>
-<symbol id="icon-refresh" viewBox="0 0 24 24"><path d="M20 11A8 8 0 1 0 19 16M20 4V11H13"/></symbol>
-<symbol id="icon-copy" viewBox="0 0 24 24"><path d="M8 8H20V21H8ZM4 16V3H16"/></symbol>
-</svg>
-<header><div class="wrap row">
-<strong class="brand" dir="ltr"><svg><use href="#mark"/></svg>Crisis<span>Sync</span></strong>
-<nav aria-label="أقسام المنصة">
-<button data-tab="report" aria-current="page"><svg><use href="#add"/></svg>تقديم بلاغ</button>
-<button data-tab="track"><svg><use href="#search"/></svg>تتبّع بلاغ</button>
-<button data-tab="staff"><svg><use href="#users"/></svg>لوحة الفريق</button>
-</nav>
-<small id="health" role="status">فحص الخدمة</small>
-</div></header>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#report" dir="ltr"><svg class="mark" viewBox="0 0 40 40" aria-hidden="true"><path class="tent" d="M4 33 20 11l16 22z"/><path class="door" d="m15 33 5-10 5 10z"/><path class="wave" d="M13 8.5a10 10 0 0 1 14 0M9.5 4.5a15.5 15.5 0 0 1 21 0"/></svg>CrisisSync</a>
+    <nav id="nav" aria-label="الأقسام الرئيسية">
+      <a href="#report" data-icon="report">تقديم بلاغ</a>
+      <a href="#track" data-icon="track">تتبع البلاغ</a>
+      <a href="#register" data-icon="register">تسجيل مؤسسة</a>
+      <a href="#portal" data-icon="portal"><span id="portal-link">دخول المؤسسات</span></a>
+    </nav>
+  </div>
+</header>
+<p id="offline" class="strip" role="status" hidden>لا يوجد اتصال بالإنترنت. يمكنك كتابة البلاغ، وسنحفظ تفاصيله على هذا الجهاز دون بياناتك الشخصية.</p>
+<section class="hero" id="hero">
+  <div class="wrap">
+    <div class="pitch">
+      <h1>أبلغ عن مشكلة في مخيمك</h1>
+      <p>خيمة غرقت، مجارٍ طافحة، ماء مقطوع، طفل بلا أهل. اكتب ما حدث، وتراه المؤسسات والبلديات التي تستطيع معالجته.</p>
+      <p class="demo-note">نموذج جامعي تجريبي وليس خدمة طوارئ. استخدم بيانات وهمية فقط.</p>
+    </div>
+    <svg class="scene" viewBox="0 0 560 360" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <path class="land one" d="M-1500 150H0Q150 134 300 150 480 140 590 200T760 360H-1500z"/>
+      <g class="tent "><polygon class="roof" points="35,154 75,152 90,168 51,170"/><polygon class="side" points="51,170 90,168 90,180 51,184"/><polygon class="front" points="20,184 20,170 35,154 51,170 51,184"/><polygon class="door" points="29,184 35,164 41,184"/></g><g class="tent "><polygon class="roof" points="145,146 185,144 200,160 161,162"/><polygon class="side" points="161,162 200,160 200,172 161,176"/><polygon class="front" points="130,176 130,162 145,146 161,162 161,176"/><polygon class="door" points="139,176 145,156 151,176"/></g><g class="tent "><polygon class="roof" points="260,154 300,152 315,168 276,170"/><polygon class="side" points="276,170 315,168 315,180 276,184"/><polygon class="front" points="245,184 245,170 260,154 276,170 276,184"/><polygon class="door" points="254,184 260,164 266,184"/></g><g class="tent "><polygon class="roof" points="375,146 415,144 430,160 391,162"/><polygon class="side" points="391,162 430,160 430,172 391,176"/><polygon class="front" points="360,176 360,162 375,146 391,162 391,176"/><polygon class="door" points="369,176 375,156 381,176"/></g><g class="tent "><polygon class="roof" points="493,154 533,152 548,168 509,170"/><polygon class="side" points="509,170 548,168 548,180 509,184"/><polygon class="front" points="478,184 478,170 493,154 509,170 509,184"/><polygon class="door" points="487,184 493,164 499,184"/></g>
+      <path class="land two" d="M-1500 222H0Q140 206 290 222 470 212 590 262T740 360H-1500z"/>
+      <g class="tent "><polygon class="roof" points="-6,203 55,199 79,223 18,227"/><polygon class="side" points="18,227 79,223 79,242 18,249"/><polygon class="front" points="-30,249 -30,227 -6,203 18,227 18,249"/><polygon class="door" points="-16,249 -6,218 3,249"/></g><g class="tent "><polygon class="roof" points="136,211 197,207 221,231 160,235"/><polygon class="side" points="160,235 221,231 221,250 160,257"/><polygon class="front" points="112,257 112,235 136,211 160,235 160,257"/><polygon class="door" points="126,257 136,226 145,257"/></g><g class="tent "><polygon class="roof" points="448,207 509,203 533,227 472,231"/><polygon class="side" points="472,231 533,227 533,246 472,253"/><polygon class="front" points="424,253 424,231 448,207 472,231 472,253"/><polygon class="door" points="438,253 448,222 457,253"/></g>
+      <g class="rings"><circle cx="290" cy="198" r="26"/><circle cx="290" cy="198" r="58"/><circle cx="290" cy="198" r="96"/></g><g class="tent hot"><polygon class="roof" points="290,198 362,194 390,222 318,226"/><polygon class="side" points="318,226 390,222 390,244 318,252"/><polygon class="front" points="262,252 262,226 290,198 318,226 318,252"/><polygon class="door" points="279,252 290,216 301,252"/></g>
+      <path class="land three" d="M-1500 312H0Q150 296 300 310 470 300 580 330T690 360H-1500z"/>
+      <g class="tent "><polygon class="roof" points="54,282 140,277 174,310 87,315"/><polygon class="side" points="87,315 174,310 174,337 87,346"/><polygon class="front" points="20,346 20,315 54,282 87,315 87,346"/><polygon class="door" points="40,346 54,303 67,346"/></g><g class="tent "><polygon class="roof" points="434,286 520,281 554,314 467,319"/><polygon class="side" points="467,319 554,314 554,341 467,350"/><polygon class="front" points="400,350 400,319 434,286 467,319 467,350"/><polygon class="door" points="420,350 434,307 447,350"/></g>
+      <path class="call" d="M290 196C300 120 380 70 470 58"/><circle class="node" cx="478" cy="56" r="17"/><path class="tick" d="m470 57 6 6 11-13"/>
+    </svg>
+  </div>
+</section>
 <main class="wrap">
-<noscript>يرجى تفعيل JavaScript لاستخدام المنصة.</noscript>
-<div class="hero"><div><h1 id="title">تقديم بلاغ جديد</h1><p id="intro">صف المشكلة ومكانها. يراجع المختصون مستوى الخطورة.</p></div></div>
-<div id="message" role="status" hidden></div>
-<p id="submission-reference" class="submission-reference" hidden></p>
-<div id="offline-status" class="offline-status" role="status">فحص الاتصال…</div>
-<section id="pending-reports" class="panel pending-reports" hidden>
-<h2>بلاغات معلّقة</h2>
-<div id="pending-list"></div>
-<button id="sync-pending" type="button" class="primary">إعادة محاولة إرسال المعلّق</button>
-</section>
-<section id="report">
-<form id="report-form" method="post" class="layout">
-<div class="panel stack">
-<h2><svg><use href="#add"/></svg>تفاصيل الحادث</h2>
-<label>المخيم<select name="camp_id" id="camps" required><option value="">اختر المخيم</option></select></label>
-<fieldset> <legend>نوع الحادث</legend><div id="categories"></div></fieldset>
-<label>عنوان البلاغ<input name="title" minlength="3" maxlength="200" required placeholder="مثال: تجمّع مياه قرب المدخل"></label>
-<label>المنطقة أو الحي<input name="area" maxlength="120" placeholder="مثال: المنطقة الشمالية"></label>
-<label>موقع المشكلة أو أقرب معلم<input name="problem_location" maxlength="200" placeholder="مثال: بجانب نقطة المياه 2"></label>
-<label>وقت حدوث المشكلة (اختياري)<input name="occurred_at" type="datetime-local"></label>
-<label>وصف المشكلة<textarea name="description" minlength="3" maxlength="2000" required placeholder="صف المشكلة دون ذكر أسماء أو أرقام تواصل داخل الوصف"></textarea></label>
-<p class="privacy-hint">نموذج أكاديمي تجريبي (ليس خدمة طوارئ رسمية) — استخدم بيانات اصطناعية فقط.</p>
-<details><summary>بيانات تواصل اختيارية</summary><p>لا تُحفظ هذه الحقول محليًا عند انقطاع الاتصال. تُشفّر عند إرسالها، ولا يطّلع عليها إلا المختص المخوّل عند الحاجة. استخدم بيانات اصطناعية فقط ولا تكتب رقم هوية حقيقيًا أو عنوانًا دقيقًا.</p>
-<label>الاسم (اختياري)<input name="reporter_name" maxlength="120" autocomplete="name"></label>
-<label>رقم الجوال (اختياري)<input name="reporter_phone" maxlength="40" autocomplete="tel" inputmode="tel" dir="ltr"></label>
-<label>منطقة أو حي السكن (عام واختياري)<input name="reporter_residence_area" maxlength="120" autocomplete="off" placeholder="مثال: شمال المنطقة"></label></details>
-<input name="website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" hidden>
-<button class="primary" id="submit">إرسال البلاغ <svg><use href="#send"/></svg></button>
-</div>
-</form>
-<button id="retry" hidden>إعادة تحميل المخيمات</button>
-</section>
-<section id="track" hidden>
-<div class="panel narrow stack">
-<h2><svg><use href="#search"/></svg>متابعة الحالة</h2>
-<div id="saved" hidden><b>آخر رقم محفوظ في هذه الجلسة</b><bdi id="reference"></bdi><div class="row"><button id="copy"><svg><use href="#icon-copy"/></svg>نسخ الرقم</button><button id="forget">مسح الرقم</button></div></div>
-<form id="track-form" method="post" class="stack"><label>رقم التتبع<input name="tracking" dir="ltr" maxlength="128" required autocomplete="off"></label><button class="primary">عرض الحالة</button></form>
-<div id="result" role="status" hidden></div>
-</div></section>
-<section id="staff" hidden>
-<form id="login-form" method="post" class="panel narrow stack"><h2><svg><use href="#users"/></svg>تسجيل دخول الفريق</h2>
-<label>اسم المستخدم<input name="username" required autocomplete="username"></label>
-<label>كلمة المرور<input name="password" type="password" required autocomplete="current-password"></label>
-<button class="primary">تسجيل الدخول</button></form>
-<div id="dashboard" hidden>
-<aside id="side" hidden aria-label="أقسام لوحة المنسق">
-<button data-view="overview"><svg><use href="#Other"/></svg>نظرة عامة</button>
-<button data-view="reports"><svg><use href="#add"/></svg>البلاغات</button>
-<button data-view="analytics"><svg><use href="#bars"/></svg>التحليلات</button>
-<button data-view="teams"><svg><use href="#users"/></svg>فرق الاستجابة</button>
-</aside>
-<div class="workspace">
-<div class="row tools"><button id="refresh"><svg><use href="#icon-refresh"/></svg>تحديث</button><details class="account-menu"><summary>الحساب الشخصي</summary><div class="account-menu-items"><button type="button" data-open-account="profile">الملف الشخصي</button><button type="button" data-open-account="settings">إعدادات الحساب</button><button type="button" data-open-account="security">الأمان والخصوصية</button><button type="button" data-open-account="notifications">الإشعارات الحالية</button><button type="button" id="account-logout">تسجيل الخروج</button></div></details></div>
-<button id="toggleFilters" aria-controls="filters" aria-expanded="false" type="button">إظهار الفلاتر</button><div id="filters" class="panel">
-<label>من تاريخ (UTC)<input type="date" id="from"></label>
-<label>إلى تاريخ (UTC)<input type="date" id="to"></label>
-<label>الفئة<select id="category"><option value="">كل الفئات</option></select></label>
-<label>الأولوية<select id="priority"><option value="">كل الأولويات</option></select></label>
-<label>الحالة<select id="status"><option value="">جميع الحالات</option></select></label>
-<button id="clear">مسح الفلاتر</button>
-</div>
-<div id="empty" role="status" hidden></div>
-<div id="summary"></div>
-<div id="performance"></div>
-<details id="definitions"><summary>كيف تُحسب المؤشرات؟</summary><p>المفتوحة تشمل المرسل والمتحقق منه والمكلّف وقيد التنفيذ. الخطر النشط يخص المفتوحة فقط. النسبة هي المعالَجة والمغلقة من جميع البلاغات غير المرفوضة. نحسب المتوسط بالدقائق منذ الإرسال إلى أول بدء للعمل أو أول معالجة، كلٌّ للبلاغات ذات الوقت المسجّل فقط. الشرطة تعني غياب بيانات كافية.</p></details><div id="charts"></div>
-<div id="roster"></div>
-<div id="listing">
-<div class="panel stack">
-<div class="pair"><h2 id="listTitle">البلاغات</h2><input id="filter" type="search" aria-label="بحث في البلاغات" placeholder="البحث بالعنوان أو الوصف أو نوع الحادث"></div>
-<div id="incidents"></div></div></div></div>
-</div>
-<div id="org-dashboard" hidden>
-<div class="org-toolbar row"><div><h2 id="org-name">لوحة المؤسسة الإنسانية</h2><p id="org-profile"></p></div><div class="row"><button id="org-refresh"><svg><use href="#icon-refresh"/></svg>تحديث</button><details class="account-menu"><summary>الحساب الشخصي</summary><div class="account-menu-items"><button type="button" data-open-account="profile">الملف الشخصي</button><button type="button" data-open-account="settings">إعدادات الحساب</button><button type="button" data-open-account="security">الأمان والخصوصية</button><button type="button" data-open-account="notifications">الإشعارات الحالية</button><button type="button" id="org-account-logout">تسجيل الخروج</button></div></details></div></div>
-<div id="org-metrics" class="org-metrics"></div>
-<div id="org-charts" class="org-charts"></div>
-<section class="panel stack" aria-labelledby="org-notifications-title"><h3 id="org-notifications-title">الإشعارات <span id="org-notification-count" class="chip">0</span></h3><div class="row"><button id="org-read-all" type="button">تحديد الكل كمقروء</button></div><div id="org-notifications"></div></section>
-<div class="org-columns">
-<section class="panel stack"><h2>الحوادث المتاحة للاستلام</h2><div id="org-available"></div></section>
-<section class="panel stack"><h2>الحوادث المستلمة أو المستلمة من مؤسسة أخرى</h2><div id="org-active"></div></section>
-<section class="panel stack"><h2>الحوادث المعالجة</h2><div id="org-resolved"></div></section>
-</div>
-</div>
-</section>
-<dialog id="account-dialog" class="account-dialog" aria-labelledby="account-dialog-title">
-<div class="account-dialog-head"><h2 id="account-dialog-title">الحساب الشخصي</h2><button type="button" id="account-close" aria-label="إغلاق">إغلاق</button></div>
-<p id="account-identity" class="privacy-note"></p>
-<nav class="account-tabs" aria-label="إعدادات الحساب"><button type="button" data-account-tab="profile">الملف الشخصي وإعدادات الحساب</button><button type="button" data-account-tab="security">الأمان والخصوصية</button><button type="button" data-account-tab="notifications">الإشعارات الحالية</button></nav>
-<section data-account-section="profile" class="stack"><form id="account-profile-form" method="post" class="stack"><label>الاسم الشخصي<input name="full_name" maxlength="120" autocomplete="name"></label><label>اسم المستخدم<input name="username" minlength="3" maxlength="100" autocomplete="username" required></label><label>كلمة المرور الحالية للتأكيد<input name="current_password" type="password" autocomplete="current-password" required></label><button class="primary">حفظ بيانات الحساب</button></form></section>
-<section data-account-section="security" class="stack" hidden><h3>تغيير كلمة المرور</h3><form id="account-password-form" method="post" class="stack"><label>كلمة المرور الحالية<div class="password-row"><input name="current_password" type="password" autocomplete="current-password" required><button type="button" data-toggle-password>إظهار</button></div></label><label>كلمة المرور الجديدة<div class="password-row"><input id="new-account-password" name="new_password" type="password" minlength="12" autocomplete="new-password" required><button type="button" data-toggle-password>إظهار</button></div></label><meter id="password-strength" min="0" max="4" value="0" aria-label="قوة كلمة المرور"></meter><p id="password-strength-text" role="status">أدخل كلمة مرور جديدة</p><label>تأكيد كلمة المرور الجديدة<div class="password-row"><input name="confirm_password" type="password" minlength="12" autocomplete="new-password" required><button type="button" data-toggle-password>إظهار</button></div></label><p>12 حرفًا على الأقل مع أحرف كبيرة وصغيرة ورقم ورمز. ستُنهى الجلسات الحالية بعد الحفظ.</p><button class="primary">حفظ كلمة المرور</button></form></section>
-<section data-account-section="notifications" class="stack" hidden><h3>الإشعارات الحالية</h3><div id="account-notifications"></div></section>
-</dialog>
-<footer><svg><use href="#mark"/></svg>نسخة أكاديمية تجريبية. تجنّب البيانات الشخصية. عند وجود خطر فوري تواصل مع خدمات الطوارئ المحلية.</footer>
-</main></body></html>
+  <noscript>يلزم تفعيل JavaScript لاستخدام المنصة.</noscript>
+  <div id="message" role="status" hidden></div>
+
+  <section id="page-report">
+    <div id="draft-note" class="notice" hidden>
+      <span id="draft-text"></span> <button type="button" class="link" id="draft-clear">حذف المسودة</button>
+    </div>
+    <div class="report-page">
+    <form id="report-form" class="panel" novalidate>
+      <ol class="progress" id="progress">
+        <li><button type="button">ماذا حدث؟</button></li>
+        <li><button type="button">أين؟</button></li>
+        <li><button type="button">من أنت؟</button></li>
+      </ol>
+      <fieldset>
+        <legend tabindex="-1">ما المشكلة؟</legend>
+        <div id="category" class="tiles" role="group" aria-label="نوع المشكلة"></div>
+        <details id="more-categories"><summary>أنواع أخرى</summary><div id="category-more" class="tiles"></div></details>
+        <label>عنوان الحادثة <input name="title" minlength="3" maxlength="200" required placeholder="مثال: طفح مجارٍ قرب المدخل"></label>
+        <label>وصف الحادثة <textarea name="description" minlength="10" maxlength="2000" rows="4" required placeholder="ما المشكلة؟ منذ متى؟ كم شخصًا تأثر؟"></textarea>
+          <small>لا تكتب أسماء أو أرقام هواتف داخل الوصف.</small></label>
+        <p id="suggestion" class="suggestion" role="status" hidden></p>
+        <label>وقت الحادثة <input name="occurred_at" type="datetime-local" required></label>
+      </fieldset>
+      <fieldset>
+        <legend tabindex="-1">أين المكان؟</legend>
+        <div class="two">
+          <label>المحافظة <select name="governorate" id="governorate" required><option value="">اختر المحافظة</option></select></label>
+          <label>المخيم <select name="camp_id" id="camp" required><option value="">اختر المخيم</option></select></label>
+          <label class="with-list">الحي أو المربع <input name="neighborhood" minlength="2" maxlength="120" required autocomplete="off" placeholder="اختر من القائمة أو اكتب"><span class="suggestions" id="neighborhoods" hidden></span></label>
+          <label class="with-list">أقرب معلم <input name="landmark" minlength="2" maxlength="150" required autocomplete="off" placeholder="اختر من القائمة أو اكتب"><span class="suggestions" id="landmarks" hidden></span></label>
+        </div>
+        <label>موقع الحادثة <input name="location" minlength="2" maxlength="200" required placeholder="مثال: خلف المدرسة من جهة الخزان"></label>
+      </fieldset>
+      <fieldset id="identity">
+        <legend tabindex="-1">من أنت؟ (بيانات تجريبية)</legend>
+        <div id="summary" class="summary"></div>
+        <p class="hint">تُشفّر هذه البيانات قبل حفظها، ولا تُحفظ على جهازك، ولا تؤثر في درجة الأولوية. <button type="button" class="link" id="fill-demo">تعبئة هوية تجريبية</button></p>
+        <label>الاسم الكامل <input name="full_name" minlength="3" maxlength="120" required autocomplete="off"></label>
+        <div class="two">
+          <label>المعرّف التجريبي <input name="citizen_id" required dir="ltr" autocomplete="off" pattern="\s*[Dd][Ee][Mm][Oo]-[Ii][Dd]-[0-9٠-٩]{6}\s*" placeholder="DEMO-ID-000001"></label>
+          <label>رقم الجوال التجريبي <input name="phone" required dir="ltr" autocomplete="off" inputmode="tel" pattern="\s*[0٠][5٥][0٠][0٠][0-9٠-٩]{6}\s*" placeholder="0500000001"></label>
+        </div>
+      </fieldset>
+      <div class="move">
+        <button type="button" id="back">رجوع</button>
+        <button type="button" class="primary" id="next">التالي</button>
+        <button class="urgent" id="send">إرسال البلاغ</button>
+      </div>
+    </form>
+    <div id="receipt" class="receipt" tabindex="-1" hidden></div>
+    <aside class="after">
+      <h2>ماذا يحدث بعد الإرسال؟</h2>
+      <ol>
+        <li>يحدد النظام مستوى الخطورة، ويبحث عن بلاغات عن المشكلة نفسها.</li>
+        <li>يظهر فورًا للمؤسسات الإنسانية ولبلدية منطقتك، ويتحقق منه منسق المخيم.</li>
+        <li>تختار جهة واحدة العمل عليه، وتعرف بقية الجهات أن هناك من يعمل عليه فتنتقل إلى مشكلة أخرى.</li>
+        <li>تظهر لك كل خطوة في صفحة تتبع البلاغ.</li>
+      </ol>
+    </aside>
+    </div>
+  </section>
+
+  <section id="page-track" hidden>
+    <h1>تتبع البلاغ</h1>
+    <p class="lead">أدخل رقم التتبع الذي ظهر لك بعد إرسال البلاغ.</p>
+    <form id="track-form" class="inline panel">
+      <label>رقم التتبع <input name="reference" dir="ltr" maxlength="64" required autocomplete="off"></label>
+      <button class="primary">عرض الحالة</button>
+    </form>
+    <div id="track-result" aria-live="polite"></div>
+  </section>
+
+  <section id="page-register" hidden>
+    <h1>تسجيل مؤسسة جديدة</h1>
+    <p class="lead">سجّلوا مؤسستكم واختاروا المشاكل التي تريدون متابعتها. يفتح الحساب بعد موافقة مشرف النظام.</p>
+    <form id="register-form" class="panel" novalidate>
+      <fieldset>
+        <legend>المؤسسة</legend>
+        <label>اسم المؤسسة <input name="name" minlength="3" maxlength="150" required></label>
+        <label>النوع <select name="kind" id="kind"><option value="organization">مؤسسة إنسانية أو إغاثية</option><option value="municipality">بلدية</option></select></label>
+        <label>نبذة تساعد المشرف على التحقق <textarea name="about" minlength="10" maxlength="500" rows="3" required placeholder="مجال العمل، رقم الترخيص التجريبي، أماكن العمل"></textarea></label>
+      </fieldset>
+      <fieldset>
+        <legend>ما المشاكل التي تريدون متابعتها؟</legend>
+        <p class="hint">تصلكم بلاغات هذه الأنواع أولًا، وتستطيعون تغييرها لاحقًا.</p>
+        <div id="register-categories" class="tiles"></div>
+      </fieldset>
+      <fieldset>
+        <legend>أين تعملون؟</legend>
+        <p class="hint" id="register-area-hint"></p>
+        <div id="register-camps" class="tiles plain"></div>
+      </fieldset>
+      <fieldset>
+        <legend>حساب الدخول</legend>
+        <label>اسم الشخص المسؤول <input name="full_name" minlength="3" maxlength="120" required autocomplete="off"></label>
+        <div class="two">
+          <label>اسم المستخدم <input name="username" minlength="3" maxlength="100" pattern="[A-Za-z0-9_.\-]{3,100}" required dir="ltr" autocomplete="username"><small>أحرف إنجليزية وأرقام فقط.</small></label>
+          <label>كلمة المرور <input name="password" type="password" minlength="12" required dir="ltr" autocomplete="new-password"><small>12 حرفًا على الأقل مع حرف كبير وصغير ورقم ورمز.</small></label>
+        </div>
+      </fieldset>
+      <button class="primary">إرسال طلب التسجيل</button>
+    </form>
+    <div id="register-done" class="receipt" tabindex="-1" hidden>
+      <h2>وصل طلب التسجيل</h2>
+      <p>سيراجعه مشرف النظام. بعد الموافقة تستطيعون الدخول باسم المستخدم وكلمة المرور اللذين اخترتموهما.</p>
+    </div>
+  </section>
 
 
-
-
-
+  <section id="page-portal" hidden>
+    <div class="login-page">
+    <form id="login-form" class="login panel">
+      <h1>دخول المؤسسات والبلديات</h1>
+      <p class="hint">للمؤسسات والبلديات ومنسقي المخيمات. لا يحتاج المواطن إلى حساب.</p>
+      <label>اسم المستخدم <input name="username" required autocomplete="username" dir="ltr"></label>
+      <label>كلمة المرور <input name="password" type="password" required autocomplete="current-password" dir="ltr"></label>
+      <button class="primary">تسجيل الدخول</button>
+      <p class="hint">ليس لمؤسستكم حساب؟ <a href="#register">سجّلوا المؤسسة</a></p>
+    </form>
+    <aside class="login-side">
+      <h2>ماذا تجدون في الداخل؟</h2>
+      <ul>
+        <li data-icon="pin"><div><b>المشاكل حسب المنطقة</b>عدد المشاكل النشطة وأولويتها في كل مخيم.</div></li>
+        <li data-icon="check"><div><b>جهة واحدة لكل مشكلة</b>عندما تختارون مشكلة تعرف البقية أن هناك من يعمل عليها.</div></li>
+        <li data-icon="people"><div><b>خصوصية المواطن والمؤسسة</b>لا يظهر اسم مؤسستكم للمؤسسات الأخرى، ولا يرى أي مواطن بلاغات غيره.</div></li>
+      </ul>
+    </aside>
+    </div>
+    <div id="portal" hidden>
+      <div class="portal-head">
+        <div><h1 id="who"></h1><p id="who-detail" class="hint"></p></div>
+        <div class="actions"><button id="bell"></button><button id="my-account">حسابي</button><button id="logout">خروج</button></div>
+      </div>
+      <div id="tabs" class="tabs" role="tablist"></div>
+      <div id="view"></div>
+    </div>
+  </section>
+</main>
+<dialog id="detail" aria-labelledby="detail-title"></dialog>
+<dialog id="ask" aria-labelledby="ask-title"></dialog>
+<footer class="wrap">CrisisSync، مشروع جامعي في الحوسبة السحابية. عند الخطر الحقيقي اتصل بخدمات الطوارئ المحلية.</footer>
+</body>
+</html>

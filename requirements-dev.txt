@@ -1,4 +1,7 @@
 -r requirements.txt
-pytest>=8,<10
-httpx>=0.27,<1
-
+# tests
+pytest==9.2.0
+pytest-timeout==2.4.0
+httpx==0.29.0
+# model training
+scikit-learn==1.10.0

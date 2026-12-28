@@ -1,0 +1,290 @@
+{
+ "method": "5-fold cross-validation grouped by scenario; C chosen by inner grouped folds",
+ "reports": 565,
+ "scenarios": 155,
+ "old_keyword_rules": {
+  "accuracy": 0.32,
+  "macro_precision": 0.386,
+  "macro_recall": 0.372,
+  "macro_f1": 0.221,
+  "per_class": {
+   "Low": {
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "reports": 192
+   },
+   "Medium": {
+    "precision": 0.288,
+    "recall": 0.994,
+    "f1": 0.447,
+    "reports": 155
+   },
+   "High": {
+    "precision": 0.871,
+    "recall": 0.124,
+    "f1": 0.217,
+    "reports": 218
+   }
+  },
+  "confusion_matrix_rows_truth": [
+   [
+    0,
+    189,
+    3
+   ],
+   [
+    0,
+    154,
+    1
+   ],
+   [
+    0,
+    191,
+    27
+   ]
+  ]
+ },
+ "linear_svm": {
+  "accuracy": 0.669,
+  "macro_precision": 0.644,
+  "macro_recall": 0.646,
+  "macro_f1": 0.642,
+  "per_class": {
+   "Low": {
+    "precision": 0.741,
+    "recall": 0.76,
+    "f1": 0.751,
+    "reports": 192
+   },
+   "Medium": {
+    "precision": 0.488,
+    "recall": 0.387,
+    "f1": 0.432,
+    "reports": 155
+   },
+   "High": {
+    "precision": 0.702,
+    "recall": 0.789,
+    "f1": 0.743,
+    "reports": 218
+   }
+  },
+  "confusion_matrix_rows_truth": [
+   [
+    146,
+    31,
+    15
+   ],
+   [
+    37,
+    60,
+    58
+   ],
+   [
+    14,
+    32,
+    172
+   ]
+  ]
+ },
+ "logistic_regression": {
+  "accuracy": 0.66,
+  "macro_precision": 0.642,
+  "macro_recall": 0.641,
+  "macro_f1": 0.64,
+  "per_class": {
+   "Low": {
+    "precision": 0.778,
+    "recall": 0.75,
+    "f1": 0.764,
+    "reports": 192
+   },
+   "Medium": {
+    "precision": 0.458,
+    "recall": 0.419,
+    "f1": 0.438,
+    "reports": 155
+   },
+   "High": {
+    "precision": 0.689,
+    "recall": 0.752,
+    "f1": 0.719,
+    "reports": 218
+   }
+  },
+  "confusion_matrix_rows_truth": [
+   [
+    144,
+    33,
+    15
+   ],
+   [
+    31,
+    65,
+    59
+   ],
+   [
+    10,
+    44,
+    164
+   ]
+  ]
+ },
+ "deployed_logistic_plus_safety_rules": {
+  "accuracy": 0.726,
+  "macro_precision": 0.707,
+  "macro_recall": 0.697,
+  "macro_f1": 0.692,
+  "per_class": {
+   "Low": {
+    "precision": 0.8,
+    "recall": 0.75,
+    "f1": 0.774,
+    "reports": 192
+   },
+   "Medium": {
+    "precision": 0.593,
+    "recall": 0.413,
+    "f1": 0.487,
+    "reports": 155
+   },
+   "High": {
+    "precision": 0.729,
+    "recall": 0.927,
+    "f1": 0.816,
+    "reports": 218
+   }
+  },
+  "confusion_matrix_rows_truth": [
+   [
+    144,
+    33,
+    15
+   ],
+   [
+    31,
+    64,
+    60
+   ],
+   [
+    5,
+    11,
+    202
+   ]
+  ]
+ },
+ "immediate_danger_rules": {
+  "precision": 1.0,
+  "recall": 1.0,
+  "tp": 58,
+  "fp": 0,
+  "fn": 0
+ },
+ "category_suggestion": {
+  "accuracy": 0.611,
+  "macro_f1": 0.603
+ },
+ "chosen_C": {
+  "risk": 3,
+  "category": 0.3
+ },
+ "demo_incidents_check": {
+  "texts": 150,
+  "deployed": {
+   "accuracy": 0.84,
+   "macro_precision": 0.813,
+   "macro_recall": 0.809,
+   "macro_f1": 0.81,
+   "per_class": {
+    "Low": {
+     "precision": 0.724,
+     "recall": 0.75,
+     "f1": 0.737,
+     "reports": 28
+    },
+    "Medium": {
+     "precision": 0.818,
+     "recall": 0.72,
+     "f1": 0.766,
+     "reports": 50
+    },
+    "High": {
+     "precision": 0.896,
+     "recall": 0.958,
+     "f1": 0.926,
+     "reports": 72
+    }
+   },
+   "confusion_matrix_rows_truth": [
+    [
+     21,
+     5,
+     2
+    ],
+    [
+     8,
+     36,
+     6
+    ],
+    [
+     0,
+     3,
+     69
+    ]
+   ]
+  },
+  "old_keyword_rules": {
+   "accuracy": 0.38,
+   "macro_precision": 0.348,
+   "macro_recall": 0.362,
+   "macro_f1": 0.242,
+   "per_class": {
+    "Low": {
+     "precision": 0.0,
+     "recall": 0.0,
+     "f1": 0.0,
+     "reports": 28
+    },
+    "Medium": {
+     "precision": 0.35,
+     "recall": 0.96,
+     "f1": 0.513,
+     "reports": 50
+    },
+    "High": {
+     "precision": 0.692,
+     "recall": 0.125,
+     "f1": 0.212,
+     "reports": 72
+    }
+   },
+   "confusion_matrix_rows_truth": [
+    [
+     0,
+     26,
+     2
+    ],
+    [
+     0,
+     48,
+     2
+    ],
+    [
+     0,
+     63,
+     9
+    ]
+   ]
+  },
+  "immediate_danger": {
+   "tp": 6,
+   "fp": 1,
+   "fn": 0
+  },
+  "category_accuracy": 0.807,
+  "wrong_predictions": 24,
+  "wrong_and_flagged_for_review": 16,
+  "correct_but_flagged": 9
+ }
+}

@@ -1,32 +1,21 @@
-FROM python:3.11-slim AS runtime
-
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PORT=8000
-
+FROM python:3.12-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PORT=8000
 WORKDIR /app
 
-RUN addgroup --system appgroup \
-    && adduser --system --ingroup appgroup --home /home/app appuser
-
 COPY requirements.txt .
-RUN python -m pip install --upgrade pip setuptools wheel \
-    && python -m pip install -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
 
+# Only what the server needs. ml/model.json is the trained model; scikit-learn is not installed here.
 COPY backend ./backend
 COPY web ./web
-COPY alembic.ini ./
+COPY data/places.json data/demo_incidents.txt ./data/
+COPY ml/model.json ./ml/
 COPY alembic ./alembic
+COPY alembic.ini .
 
-RUN chown -R appuser:appgroup /app
-
-USER appuser
+RUN useradd --system --no-create-home app
+USER app
 EXPOSE 8000
-
-HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:'+__import__('os').environ.get('PORT','8000')+'/api/health', timeout=3).read()" || exit 1
-
-CMD ["sh", "-c", "exec python -m uvicorn backend.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
-
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
+  CMD python -c "import os, urllib.request as r; r.urlopen(f'http://127.0.0.1:{os.environ[\"PORT\"]}/api/health', timeout=4)"
+CMD ["sh", "-c", "exec uvicorn backend.main:app --host 0.0.0.0 --port ${PORT}"]

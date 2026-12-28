@@ -1,706 +1,311 @@
-const $ = id => document.getElementById(id);
-const statuses = {Submitted:"مُرسل",Verified:"تم التحقق",Assigned:"تم التكليف","In Progress":"قيد التنفيذ",Resolved:"تمت المعالجة",Closed:"مغلق",Rejected:"مرفوض"};
-const priorities = {Low:"منخفضة",Medium:"متوسطة",High:"مرتفعة",Critical:"حرجة"};
-const riskFactorLabels={severity:"الشدة",urgency:"الإلحاح",distinct_reporters:"مبلّغون مختلفون معروفون",impact:"التأثير",continuity:"الاستمرار والتصاعد"};
-const categories = {Waste:"تراكم النفايات",Sewage:"الصرف الصحي",WaterShortage:"نقص مياه الشرب",WaterContamination:"تلوث المياه",Flooding:"الفيضانات والأمطار",Shelter:"المأوى والخيام",FoodShortage:"نقص الغذاء",MedicalSupplies:"الأدوية والمستلزمات الطبية",HealthEnvironment:"مخاطر صحية وبيئية",Power:"الكهرباء والطاقة",Hygiene:"احتياجات النظافة",Other:"أخرى",Flood:"فيضانات",Water:"مياه"};
-const citizenCategories = Object.fromEntries(Object.entries(categories).filter(([value])=>!['Flood','Water'].includes(value)));
-const categoryIcons={Waste:"Waste",Sewage:"Sewage",WaterShortage:"WaterShortage",WaterContamination:"WaterContamination",Flooding:"Flooding",Shelter:"Shelter",FoodShortage:"FoodShortage",MedicalSupplies:"MedicalSupplies",HealthEnvironment:"HealthEnvironment",Power:"Power",Hygiene:"Hygiene",Other:"Other"};
-const pages = {
-  report:["تقديم بلاغ جديد","صف المشكلة ومكانها. يراجع المختصون مستوى الخطورة."],
-  track:["تتبّع بلاغ","أدخل رقم التتبع للاطّلاع على حالة البلاغ وآخر تحديث."],
-  staff:["بوابة الفريق","لمنسقي المخيمات وفرق الاستجابة المخوّلين."]
-};
-let token="", role="", teams=[], items=[], duplicateGroups=[], incidentClusters=[], active="report", busy=false;
-let orgCategoryFilter="", orgDateFilter="", orgRiskFilter="";
-const pendingStateLabels={draft:"مسودة محفوظة",pending:"بانتظار الاتصال",sending:"جارٍ الإرسال",
-  sent:"تم الإرسال",failed:"تعذر الإرسال"};
+/* Shared helpers, page navigation, the citizen report form, offline draft and tracking. */
+"use strict";
+const $ = selector => document.querySelector(selector);
 
-function localId(){
-  return (crypto.randomUUID?crypto.randomUUID():Date.now()+"-"+Math.random().toString(36).slice(2)).replace(/-/g,"").slice(0,64);
-}
-
-async function pendingReports(){
-  return (await CrisisSyncOffline.all()).sort((a,b)=>a.updatedAt-b.updatedAt);
-}
-
-async function renderPending(){
-  const reports=await pendingReports();
-  $("pending-reports").hidden=!reports.length||Boolean(role)||active!=="report";
-  $("pending-list").replaceChildren();
-  for(const report of reports){
-    const card=element("article","","pending-card");
-    card.append(element("strong",report.data.title||"مسودة بلاغ"),
-      element("p",pendingStateLabels[report.status]||report.status),
-      element("small",report.error||""));
-    if(report.trackingId)card.append(element("bdi","رقم التتبع: "+report.trackingId));
-    const edit=element("button","تعديل");
-    edit.onclick=()=>loadDraft(report);
-    const remove=element("button","حذف");
-    remove.onclick=()=>run(async()=>{await CrisisSyncOffline.remove(report.id);await renderPending();});
-    card.append(edit,remove);
-    $("pending-list").append(card);
+/* Build an element. Text is always inserted as text, never as HTML, so a report cannot inject code. */
+function h(tag, props = {}, ...children) {
+  const node = tag === "svg" || tag.startsWith("svg:")
+    ? document.createElementNS("http://www.w3.org/2000/svg", tag.replace("svg:", "")) : document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === false || value == null) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else if (key === "value") node.value = value;
+    else node.setAttribute(key, value === true ? "" : value);
   }
-  $("sync-pending").disabled=!navigator.onLine||!reports.length;
-  $("pending-reports").querySelector("h2").textContent="بلاغات معلّقة ("+reports.length+")";
-}
-
-function loadDraft(report){
-  tab("report");
-  const form=$("report-form");
-  form.elements.camp_id.value=report.data.camp_id;
-  form.elements.title.value=report.data.title;
-  form.elements.description.value=report.data.description;
-  for(const key of ["area","problem_location","occurred_at"])if(form.elements[key])form.elements[key].value=report.data[key]||"";
-  form.querySelector('[name=category][value="'+report.data.category+'"]').checked=true;
-  form.elements.reporter_name.value="";
-  form.elements.reporter_phone.value="";
-  form.elements.reporter_residence_area.value="";
-  form.dataset.editing=report.id;
-}
-
-async function saveDraft(data,status="draft"){
-  const id=$("report-form").dataset.editing||localId();
-  const safeData={...data};
-  for(const key of ["reporter_name","reporter_phone","reporter_demo_id","reporter_residence_area","access_code"])delete safeData[key];
-  const report={id,data:safeData,status,attempts:Number(await getAttempts(id)),updatedAt:Date.now()};
-  await CrisisSyncOffline.put(report);
-  $("report-form").dataset.editing=id;
-  await renderPending();
-  return report;
-}
-
-function collectReportDraft(){
-  const form=$("report-form");
-  const data=Object.fromEntries(new FormData(form));
-  return data;
-}
-
-let draftTimer;
-async function persistCurrentDraft(){
-  if(!Object.values(collectReportDraft()).some(value=>typeof value==="string"?value.trim():true))return;
-  await saveDraft(collectReportDraft(),navigator.onLine?"draft":"pending");
-}
-$("report-form").addEventListener("input",()=>{
-  clearTimeout(draftTimer);
-  draftTimer=setTimeout(persistCurrentDraft,500);
-});
-document.addEventListener("visibilitychange",()=>{
-  if(document.visibilityState==="hidden")persistCurrentDraft();
-});
-window.addEventListener("pagehide",persistCurrentDraft);
-
-async function getAttempts(id){
-  const reports=await CrisisSyncOffline.all();
-  return reports.find(report=>report.id===id)?.attempts||0;
-}
-
-async function submissionFailure(response){
-  if(response.status===403)return "تعذر اعتماد المخيم المختار. أعد تحميل قائمة المخيمات وحاول مجددًا.";
-  if(response.status===409)return "تعارض في مفتاح منع التكرار. قد تكون محاولة سابقة وصلت ببيانات مختلفة؛ تحقق من البلاغ قبل إعادة الإرسال.";
-  if(response.status===413)return "حجم البلاغ أكبر من الحد المسموح. اختصر الوصف ثم راجع البلاغ قبل إعادة الإرسال.";
-  if(response.status===429){
-    const retryAfter=Number(response.headers.get("Retry-After"))||60;
-    return "طلبات كثيرة. انتظر "+retryAfter+" ثانية ثم أعد المحاولة.";
-  }
-  if(response.status===422){
-    const body=await response.json().catch(()=>null);
-    if(body?.detail==="Invalid Idempotency-Key")return "تعذر إنشاء مفتاح الإرسال. احفظ البلاغ كمسودة ثم أعد المحاولة.";
-    const fieldNames={camp_id:"المخيم",category:"نوع الحادث",title:"عنوان البلاغ",
-      description:"وصف الحادث",area:"المنطقة",problem_location:"موقع المشكلة",reporter_name:"الاسم",reporter_phone:"رقم الجوال",
-      reporter_demo_id:"المعرّف التجريبي",reporter_residence_area:"منطقة السكن"};
-    const fields=[...new Set((Array.isArray(body?.detail)?body.detail:[])
-      .map(item=>Array.isArray(item.loc)?fieldNames[item.loc[item.loc.length-1]]:null).filter(Boolean))];
-    return fields.length?"تحقق من الحقول التالية: "+fields.join("، ")+".":"بيانات البلاغ غير صالحة أو غير مكتملة. راجع الحقول المطلوبة.";
-  }
-  if(response.status>=500)return "حدث خطأ في الخادم أثناء حفظ البلاغ. بقي محفوظًا محليًا؛ تحقق من حالته قبل تكرار الإرسال.";
-  return "رفض الخادم البلاغ (HTTP "+response.status+"). بقي محفوظًا محليًا.";
-}
-
-async function sendPending(report,payload=report.data){
-  if(!navigator.onLine)return;
-  report.status="sending";report.attempts=(report.attempts||0)+1;await CrisisSyncOffline.put(report);
-  await renderPending();
-  try{
-    const headers={"Content-Type":"application/json","Idempotency-Key":report.id};
-    const response=await fetch("/api/incidents",{method:"POST",headers,body:JSON.stringify(payload),
-      signal:AbortSignal.timeout(20000)});
-    if(!response.ok){
-      report.status="failed";
-      report.error=await submissionFailure(response);
-      if(response.status===429){
-        const retryAfter=Number(response.headers.get("Retry-After"))||Math.min(60,2**Math.min(report.attempts,6));
-        report.nextAttempt=Date.now()+retryAfter*1000;
-      }
-      await CrisisSyncOffline.put(report);await renderPending();return;
-    }
-    const created=await response.json();
-    await CrisisSyncOffline.remove(report.id);
-    reference(created.tracking_id);
-    if(created.reference_code){$("submission-reference").textContent="رقم البلاغ: "+created.reference_code+" · رمز التتبع محفوظ في هذه الجلسة.";$("submission-reference").hidden=false;}
-    await renderPending();
-    message("تم إرسال البلاغ وتأكيد الخادم.");
-  }catch(error){
-    report.status="failed";
-    report.error=error?.name==="TimeoutError"?"انتهت مهلة الاتصال. بقي البلاغ محليًا؛ تحقق من حالته قبل إعادة الإرسال.":"تعذر الاتصال بخادم البلاغات. تحقق من الشبكة؛ بقي البلاغ محليًا.";
-    report.updatedAt=Date.now();
-    await CrisisSyncOffline.put(report);await renderPending();
-  }
-}
-
-async function syncPending(){
-  if(role||active!=="report")return;
-  for(const report of await pendingReports()){
-    if(report.nextAttempt&&report.nextAttempt>Date.now())continue;
-    await sendPending(report);
-  }
-}
-
-function updateConnection(){
-  const online=navigator.onLine;
-  $("offline-status").textContent=online?"متصل بالإنترنت":"غير متصل بالإنترنت — يمكن حفظ المسودة ولن يُؤكد وصولها";
-  $("offline-status").className="offline-status "+(online?"online":"offline");
-  $("sync-pending").disabled=!online;
-  if(online&&!role&&active==="report")syncPending();
-}
-window.addEventListener("online",updateConnection);
-window.addEventListener("offline",updateConnection);
-$("sync-pending").onclick=syncPending;
-document.addEventListener("DOMContentLoaded",()=>{
-  renderPending();updateConnection();
-  if("serviceWorker" in navigator)navigator.serviceWorker.register("/sw.js").catch(()=>{});
-});
-function element(tag,text="",cls=""){
-  const node=document.createElement(tag);
-  node.textContent=text;
-  node.className=cls;
+  node.append(...children.flat(Infinity).filter(child => child != null && child !== false));
   return node;
 }
-function icon(id){
-  const ns="http://www.w3.org/2000/svg";
-  const svg=document.createElementNS(ns,"svg"), use=document.createElementNS(ns,"use");
-  use.setAttribute("href","#"+id);
-  svg.setAttribute("aria-hidden","true");
-  svg.append(use);
-  return svg;
-}
-function message(text="",error=false){
-  $("message").textContent=text;
-  $("message").hidden=!text;
-  $("message").className=error?"error":"";
-}
-function tab(name){
-  active=name;
-  $("pending-reports").hidden=Boolean(role)||name!=="report"||!$("pending-list").children.length;
-  if(name==="report"&&!role){
-    renderPending();
-    if(navigator.onLine)syncPending();
+const show = (node, ...children) => node.replaceChildren(...children.flat(Infinity).filter(Boolean));
+
+const STATUS = {Submitted: "مُرسل", "Under Review": "قيد المراجعة", Open: "مفتوح للاستجابة", "In Progress": "قيد المعالجة",
+  Resolved: "تمت المعالجة", Closed: "مغلق", Rejected: "مرفوض"};
+const LEVEL = {Low: "عادي", Medium: "متوسط", High: "خطير"};
+let options = {camps: [], categories: []};
+const categoryName = code => options.categories.find(c => c.code === code)?.name || code;
+const levelOf = score => score >= 7 ? "High" : score >= 4 ? "Medium" : "Low";
+const when = value => value ? new Date(value + "Z").toLocaleString("ar-u-nu-latn", {dateStyle: "medium", timeStyle: "short"}) : "";
+
+/* The priority scale: ten cells, partly filled when the score has a fraction. */
+function scale(score, label = true) {
+  const cells = [];
+  for (let i = 0; i < 10; i++) {
+    const part = Math.max(0, Math.min(1, score - i)), x = 100 - (i + 1) * 10;        // fills from the right (RTL)
+    cells.push(h("svg:rect", {x: x + .5, y: 0, width: 9, height: 10, class: "off"}));
+    if (part) cells.push(h("svg:rect", {x: x + .5 + 9 * (1 - part), y: 0, width: 9 * part, height: 10, class: "on"}));
   }
-  for(const key of Object.keys(pages)) $(key).hidden=key!==name;
-  document.querySelectorAll("[data-tab]").forEach(b=>{
-    if(b.dataset.tab===name)b.setAttribute("aria-current","page");
-    else b.removeAttribute("aria-current");
-  });
-  const dashboard=role==="team"?["مهامي","البلاغات المكلّف بها فريق الاستجابة، مرتّبة حسب الأولوية."]:
-    role==="humanitarian_org"?["لوحة المؤسسة","راجع البلاغات المتاحة داخل تخصصك ومخيماتك المخولة."]:
-    ["لوحة المنسّق","راجِع بلاغات المخيم واعتمد الأولوية وكلّف الفريق المناسب."];
-  [$("title").textContent,$("intro").textContent]=name==="staff" && role?dashboard:pages[name];
-  message();
-  window.scrollTo(0,0);
+  return h("span", {class: "scale " + levelOf(score), role: "img", "aria-label": `الأولوية ${score} من 10`},
+    label && h("b", {}, String(score)), h("svg", {viewBox: "0 0 100 10", preserveAspectRatio: "none"}, cells));
 }
-document.querySelectorAll("[data-tab]").forEach(b=>b.onclick=()=>tab(b.dataset.tab));
-async function logout(secure=true){
-  const activeToken=token;
-  if(secure&&activeToken){try{await fetch("/api/logout",{method:"POST",headers:{Authorization:"Bearer "+activeToken},signal:AbortSignal.timeout(3000)});}catch{}}
-  token=role="";
-  items=[]; teams=[];
-  $("login-form").hidden=false;
-  $("dashboard").hidden=true;
-  $("org-dashboard").hidden=true;
-  resetFilters(); clearBoard(); view="overview";
-  $("incidents").replaceChildren();
-  $("summary").replaceChildren();
-  tab("staff");
+const levelTag = score => h("span", {class: "tag level " + levelOf(score)}, LEVEL[levelOf(score)]);
+
+let messageTimer;
+function message(text, error = false) {
+  const box = $("#message");
+  box.textContent = text; box.className = error ? "error" : ""; box.hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { box.hidden = true; }, error ? 9000 : 5000);
 }
 
-const accountDialog=$("account-dialog");
-function showAccountSection(name){
-  document.querySelectorAll("[data-account-section]").forEach(section=>section.hidden=section.dataset.accountSection!==name);
-  document.querySelectorAll("[data-account-tab]").forEach(button=>button.setAttribute("aria-current",button.dataset.accountTab===name?"page":"false"));
+let token = sessionStorage.getItem("token") || "";
+async function api(path, {method = "GET", body, headers = {}} = {}) {
+  if (token) headers.Authorization = "Bearer " + token;
+  if (body) headers["Content-Type"] = "application/json";
+  let response;
+  try {
+    response = await fetch("/api" + path, {method, headers, body: body && JSON.stringify(body), signal: AbortSignal.timeout(75000)});
+  } catch {
+    throw Object.assign(new Error("تعذر الاتصال بالخادم. تحقق من الإنترنت ثم أعد المحاولة."), {offline: true});
+  }
+  if (response.status === 204) return null;
+  const data = await response.json().catch(() => ({}));
+  if (response.ok) return data;
+  if (response.status === 401 && token) window.dispatchEvent(new Event("session-ended"));
+  const detail = Array.isArray(data.detail)
+    ? "تحقق من الحقول: " + data.detail.map(e => FIELD[e.loc.at(-1)] || e.loc.at(-1)).join("، ") + ". " +
+      data.detail.map(e => e.msg).filter(m => /[\u0600-\u06ff]/.test(m)).map(m => m.replace("Value error, ", "")).join(" ")
+    : data.detail || "حدث خطأ غير متوقع في الخادم.";
+  throw Object.assign(new Error(detail), {status: response.status});
 }
-async function openAccount(name="profile"){
-  try{
-    const profile=await api("/account",undefined,"GET",true);
-    $("account-identity").textContent=[profile.full_name||"الاسم غير مضاف",profile.username,
-      profile.role==="coordinator"?"منسق":profile.role==="team"?"فريق استجابة":"مؤسسة",
-      profile.camp||profile.organization||""].filter(Boolean).join(" · ");
-    const profileForm=$("account-profile-form");
-    profileForm.elements.full_name.value=profile.full_name||"";
-    profileForm.elements.username.value=profile.username;
-    const notices=await api("/notifications",undefined,"GET",true);
-    const rows=(notices.items||[]).slice(0,20).map(item=>{
-      const row=element("article",item.title+" · "+new Date(Metrics.instant(item.created_at)).toLocaleString("ar"));
-      if(item.body)row.append(element("p",item.body));
-      if(!item.read){const read=element("button","تحديد كمقروء");read.onclick=()=>run(async()=>{await api("/notifications/"+item.id+"/read",undefined,"POST",true);await openAccount("notifications");});row.append(read);}
-      return row;
-    });
-    $("account-notifications").replaceChildren(...(rows.length?rows:[element("p","لا توجد إشعارات حالية.")]));
-    showAccountSection(name);if(!accountDialog.open)accountDialog.showModal();
-  }catch(error){message(error.message,true);}
-}
-document.querySelectorAll("[data-open-account]").forEach(button=>button.onclick=()=>{button.closest("details")?.removeAttribute("open");openAccount(button.dataset.openAccount);});
-document.querySelectorAll("[data-account-tab]").forEach(button=>button.onclick=()=>showAccountSection(button.dataset.accountTab));
-$("account-close").onclick=()=>accountDialog.close();
-$("account-logout").onclick=$("org-account-logout").onclick=async()=>{accountDialog.close();document.querySelectorAll(".account-menu").forEach(menu=>menu.removeAttribute("open"));await logout();message("تم تسجيل الخروج");};
-form("account-profile-form",async data=>{await api("/account",data,"PUT",true);message("تم حفظ بيانات الحساب.");await openAccount("profile");});
-form("account-password-form",async data=>{await api("/account/password",data,"POST",true);accountDialog.close();await logout(false);message("تم تغيير كلمة المرور. سجّل الدخول مجددًا.");});
-document.querySelectorAll("[data-toggle-password]").forEach(button=>button.onclick=()=>{const input=button.parentElement.querySelector("input");input.type=input.type==="password"?"text":"password";button.textContent=input.type==="password"?"إظهار":"إخفاء";});
-$("new-account-password").addEventListener("input",event=>{
-  const value=event.target.value,score=[value.length>=12,/[a-z]/.test(value),/[A-Z]/.test(value),/\d/.test(value)&&/[^A-Za-z0-9]/.test(value)].filter(Boolean).length;
-  $("password-strength").value=score;
-  $("password-strength-text").textContent=["أدخل كلمة مرور جديدة","ضعيفة","متوسطة","جيدة","قوية"][score];
-});
+const FIELD = {full_name: "الاسم", citizen_id: "المعرّف التجريبي", phone: "رقم الجوال", camp_id: "المخيم", neighborhood: "الحي", location: "الموقع",
+  landmark: "أقرب معلم", title: "العنوان", description: "الوصف", occurred_at: "وقت الحادثة", reason: "السبب", code: "الرمز", name: "الاسم",
+  username: "اسم المستخدم", password: "كلمة المرور", camp_ids: "المناطق", categories: "أنواع المشاكل", governorate: "المحافظة", about: "النبذة", note: "الملاحظة"};
 
-async function api(path,data,method="GET",privateRequest=false){
-  const headers={"Content-Type":"application/json"};
-  if(privateRequest)headers.Authorization="Bearer "+token;
-  let res;
-  try{
-    res=await fetch("/api"+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),signal:AbortSignal.timeout(20000)});
-  }catch{
-    throw Error(method==="GET"?"تعذر الاتصال بالخدمة. تحقق من الشبكة وحاول مجددًا.":"تعذّر تأكيد العملية. تحقق من النتيجة قبل إعادة المحاولة.");
-  }
-  if(privateRequest && res.status===401){
-    logout(false);
-    throw Error("انتهت الجلسة. سجّل الدخول مجددًا.");
-  }
-  if(!res.ok){
-    const errors={401:"اسم المستخدم أو كلمة المرور غير صحيحة.",403:privateRequest?"ليست لديك صلاحية لهذا الإجراء.":"تحقق من المخيم ورمز الدخول.",404:"لم يتم العثور على البلاغ.",409:"تعذّر تغيير حالة البلاغ. حدّث القائمة وتحقق من الحالة.",422:"تحقق من الحقول المطلوبة وطول النصوص.",429:"طلبات كثيرة. انتظر دقيقة قبل المحاولة مجددًا."};
-    if(path.startsWith("/account")){let detail="";try{const payload=await res.clone().json();if(typeof payload.detail==="string")detail=payload.detail;}catch{}if(detail)throw Error(detail);}
-    throw Error(errors[res.status]||"الخدمة غير متاحة حاليًا. حاول لاحقًا.");
-  }
-  return res.json().catch(()=>{throw Error("تعذّرت قراءة استجابة الخدمة.");});
+/* Run an action with its button disabled, and show any error. */
+async function run(button, action) {
+  if (button) button.disabled = true;
+  try { return await action(); }
+  catch (error) { message(error.message, true); }
+  finally { if (button) button.disabled = false; }
 }
-// Serialize mutations and navigation until the current request settles.
-async function run(task){
-  if(busy)return;
-  busy=true;
-  message();
-  const controls=document.querySelectorAll("button:enabled,input:enabled,select:enabled,textarea:enabled");
-  try{
-    const pending=task();
-    controls.forEach(c=>c.disabled=true);
-    await pending;
-  }catch(e){message(e.message,true);}
-  finally{controls.forEach(c=>c.disabled=false);busy=false;}
+
+/* ---- Navigation ---- */
+const PAGES = ["report", "track", "register", "portal"];
+function openPage() {
+  const page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : "report";
+  for (const name of PAGES) {
+    $("#page-" + name).hidden = name !== page;
+    const link = document.querySelector(`#nav a[href="#${name}"]`);
+    name === page ? link.setAttribute("aria-current", "page") : link.removeAttribute("aria-current");
+  }
+  $("#hero").hidden = page !== "report";
+  window.dispatchEvent(new CustomEvent("page", {detail: page}));
 }
-function form(id,task){
-  $(id).onsubmit=e=>{
-    e.preventDefault();
-    const data=Object.fromEntries(new FormData(e.target));
-    run(()=>task(data));
+window.addEventListener("hashchange", () => { openPage(); scrollTo(0, 0); });
+
+/* ---- Report form ---- */
+const form = $("#report-form"), field = form.elements;
+const option = (value, text) => h("option", {value}, text);
+function fillCamps() {
+  const list = options.camps.filter(c => !field.governorate.value || c.governorate === field.governorate.value);
+  show($("#camp"), option("", "اختر المخيم"), list.map(c => option(c.id, c.name)));
+}
+function fillPlaces() {
+  const places = options.camps.find(c => c.id === +field.camp_id.value)?.places || {};
+  const here = places[field.neighborhood.value];
+  suggestions.neighborhood = Object.keys(places);
+  suggestions.landmark = here || Object.values(places).flat();
+}
+
+/* Our own suggestion lists. The browser's built-in ones turn dark on some devices and become unreadable. */
+const suggestions = {neighborhood: [], landmark: []};
+for (const [name, box] of [["neighborhood", $("#neighborhoods")], ["landmark", $("#landmarks")]]) {
+  const input = field[name], close = () => { box.hidden = true; };
+  const open = () => {
+    const typed = input.value.trim(), all = suggestions[name], found = all.includes(typed) ? all : all.filter(text => text.includes(typed));
+    show(box, found.map(text => h("button", {type: "button", tabindex: "-1", onmousedown: event => event.preventDefault(),
+      onclick: event => { event.preventDefault(); input.value = text; close(); fillPlaces(); saveDraft(); }}, text)));
+    box.hidden = !found.length;
   };
+  input.addEventListener("focus", open);
+  input.addEventListener("click", open);
+  input.addEventListener("input", open);
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", event => { if (event.key === "Escape") close(); });
 }
-function radio(parent,name,value,text,checked=false,iconId=value){
-  const label=element("label"), input=element("input");
-  Object.assign(input,{type:"radio",name,value,checked,defaultChecked:checked,required:true});
-  label.append(input);
-  if(name==="category")label.append(icon(iconId));
-  label.append(text);
-  parent.append(label);
+/* Kinds of problems as pictures. The most common ones first, the rest under "more". */
+const COMMON = ["Flooding", "Shelter", "Sewage", "FoodShortage", "SkinDisease", "Orphans", "WaterShortage"];
+const tile = (type, name, value, picture, text, checked) => h("label", {class: "tile"}, h("input", {type, name, value, checked}), picture && icon(picture), h("span", {}, text));
+function fillCategories() {
+  const usable = options.categories.filter(c => c.active), common = COMMON.map(code => usable.find(c => c.code === code)).filter(Boolean);
+  const make = c => tile("radio", "category", c.code, c.code, c.name);
+  show($("#category"), common.map(make), tile("radio", "category", "", "auto", "لست متأكدًا، يحددها النظام", true));
+  show($("#category-more"), usable.filter(c => !common.includes(c)).map(make));
 }
-for(const [value,text] of Object.entries(citizenCategories))radio($("categories"),"category",value,text,false,categoryIcons[value]);
-async function loadCamps(){
-  const select=$("camps");
-  $("retry").hidden=true;
-  select.replaceChildren(new Option("جارٍ تحميل المخيمات…",""));
-  select.disabled=true;
-  try{
-    const camps=await api("/camps");
-    if(!Array.isArray(camps)||!camps.length)throw Error("لا توجد مخيمات متاحة حاليًا.");
-    select.replaceChildren(new Option("اختر المخيم",""));
-    for(const c of camps)select.add(new Option(c.name,c.id));
-    select.disabled=false;
-    message();
-  }catch(e){
-    select.replaceChildren(new Option("تعذر تحميل المخيمات",""));
-    select.disabled=false;
-    $("retry").hidden=false;
-    if(active==="report")message((e?.message||"تعذر تحميل قائمة المخيمات.")+" قد يكون الخادم في وضع التشغيل الأولي؛ أعد المحاولة خلال لحظات.",true);
-  }
-}
-$("retry").onclick=loadCamps;
-loadCamps();
-api("/health").then(()=>{
-  $("health").className="ready";
-  $("health").textContent="الخدمة متاحة";
-}).catch(()=>$("health").textContent="الخدمة غير متاحة");
 
-const tracking=$("track-form").elements.tracking;
-function reference(value){
-  $("reference").textContent=tracking.value=value;
-  $("saved").hidden=!value;
-  $("result").hidden=true;
-  try{
-    if(value)sessionStorage.setItem("lastReport",value);
-    else sessionStorage.removeItem("lastReport");
-  }catch{/* Storage may be disabled on shared browsers. */}
-}
-try{reference(sessionStorage.getItem("lastReport")||"");}catch{}
-$("forget").onclick=()=>{reference("");message("تم مسح الرقم من الصفحة.");};
-$("copy").onclick=async()=>{
-  try{await navigator.clipboard.writeText($("reference").textContent);message("تم نسخ الرقم.");}
-  catch{tracking.value=$("reference").textContent;tracking.select();message("انسخ الرقم المحدد يدويًا.");}
-};
-form("report-form",async _submittedData=>{
-  const data=collectReportDraft();
-  data.camp_id=Number(data.camp_id);
-  for(const key of ["area","problem_location","occurred_at","reporter_name","reporter_phone","reporter_residence_area"]){if(!data[key])delete data[key];}
-  $("report-form").elements.reporter_name.value="";
-  $("report-form").elements.reporter_phone.value="";
-  $("report-form").elements.reporter_residence_area.value="";
-  $("submission-reference").hidden=true;
-  const report=await saveDraft(data,navigator.onLine?"pending":"draft");
-  if(navigator.onLine){
-    await sendPending(report,data);
-  }else{
-    report.status="pending";await CrisisSyncOffline.put(report);await renderPending();
-    message("حُفظت المسودة غير الحساسة محليًا دون بيانات التواصل. لن يُؤكد وصولها حتى يعود الاتصال والإرسال الناجح.");
-  }
-});
-tracking.oninput=()=>$("result").hidden=true;
-form("track-form",async data=>{
-  $("result").hidden=true;
-  const id=data.tracking.trim();
-  if(!/^[\w-]+$/.test(id))throw Error("تحقق من صيغة رقم التتبع.");
-  const r=await api("/track/"+encodeURIComponent(id));
-  const time=new Date(/Z|[+-]\d\d:\d\d$/.test(r.updated_at)?r.updated_at:r.updated_at+"Z");
-  $("result").replaceChildren(element("b",statuses[r.status]),element("p","آخر تحديث بالتوقيت المحلي · "+time.toLocaleString("ar")));
-  const list=element("ol","","timeline");
-  for(const event of r.timeline||[]){
-    const entry=element("li");
-    entry.append(element("b",statuses[event.status]),element("time",new Date(Metrics.instant(event.changed_at)).toLocaleString("ar")));
-    list.append(entry);
-  }
-  if(list.children.length)$("result").append(list);
-  else $("result").append(element("p","لا توجد انتقالات مسجّلة."));
-  $("result").hidden=false;
-});
-form("login-form",async data=>{
-  const user=await api("/login",data,"POST");
-  token=user.access_token;
-  role=user.role;
-  $("login-form").reset();
-  $("login-form").hidden=true;
-  $("dashboard").hidden=role==="humanitarian_org";
-  $("org-dashboard").hidden=role!=="humanitarian_org";
-  tab("staff");
-  await refresh();
-});
-async function refresh(){
-  if(role==="humanitarian_org"){
-    const [data,profile,clusters,notificationData]=await Promise.all([
-      api("/org/dashboard",undefined,"GET",true),
-      api("/org/me",undefined,"GET",true),
-      api("/org/clusters",undefined,"GET",true),
-      api("/notifications",undefined,"GET",true),
-    ]);
-    $("dashboard").hidden=true;
-    $("org-dashboard").hidden=false;
-    $("org-name").textContent=profile.organization.name;
-    $("org-profile").textContent="التخصصات: "+profile.specialties.map(value=>categories[value]||value).join("، ")+" | المخيمات المخولة: "+profile.authorized_camps.map(camp=>camp.name).join("، ");
-    renderOrganization(data,clusters,notificationData);
-    return;
-  }
-  const list=await api("/dashboard",undefined,"GET",true);
-  teams=role==="coordinator"?await api("/teams",undefined,"GET",true):[];
-  duplicateGroups=role==="coordinator"?await api("/duplicates",undefined,"GET",true):[];
-  incidentClusters=role==="coordinator"?await api("/coordinator/clusters",undefined,"GET",true):[];
-  items=list;
-  render();
-}
-$("refresh").onclick=()=>run(refresh);
-$("org-refresh").onclick=()=>run(refresh);
-
-function orgCard(row,available){
-  const card=element("article","","panel org-card");
-  if(row.immediate_danger)card.append(element("b","تنبيه خطر فوري","org-danger"));
-  card.append(element("strong",row.title),
-    element("p","المخيم: "+(row.camp_name||"غير محدد")+" · التاريخ: "+(row.created_at?new Date(Metrics.instant(row.created_at)).toLocaleDateString("ar"): "غير محدد")),
-    element("p","الفئة: "+categories[row.category]+" · الأولوية: ",""),
-    element("span",priorities[row.priority],"chip "+(row.priority||"").replace(" ","")),
-    element("p","الحالة: "+statuses[row.status]));
-  const details=element("button","عرض التفاصيل");
-  details.onclick=()=>run(async()=>{
-    const data=await api("/org/incidents/"+row.incident_id,undefined,"GET",true);
-    const existing=card.querySelector(".org-details");
-    if(existing){existing.remove();details.textContent="عرض التفاصيل";return;}
-    const detail=element("div","","org-details");
-    detail.append(element("p",data.description),element("p","المخيم: "+data.camp_name+" · الفئة: "+categories[data.category]));
-    card.append(detail);details.textContent="إخفاء التفاصيل";
+/* Three short steps instead of one long form */
+const parts = [...form.querySelectorAll("fieldset")];
+let part = 0;
+function openPart(index, focus = true) {
+  part = index;
+  parts.forEach((node, i) => { node.hidden = i !== part; });
+  [...$("#progress").children].forEach((node, i) => {
+    node.className = i < part ? "done" : i === part ? "now" : "";
+    i === part ? node.setAttribute("aria-current", "step") : node.removeAttribute("aria-current");
   });
-  card.append(details);
-  if(!available&&row.claim_id){
-    const statusText=row.status;
-    if(statusText==="Verified"){
-      const start=element("button","بدء المعالجة","primary");
-      start.onclick=()=>run(async()=>{await api("/org/claims/"+row.claim_id+"/start",undefined,"POST",true);await refresh();message("تم بدء المعالجة.");});
-      card.append(start);
-    }else if(statusText==="In Progress"){
-      const resolve=element("button","تأكيد المعالجة","primary");
-      resolve.onclick=()=>run(async()=>{await api("/org/claims/"+row.claim_id+"/resolve",undefined,"POST",true);await refresh();message("تمت معالجة المهمة وبانتظار إغلاق المنسق.");});
-      card.append(resolve);
-    }
+  $("#back").hidden = part === 0; $("#next").hidden = part === 2; $("#send").hidden = part !== 2;
+  const camp = options.camps.find(c => c.id === +field.camp_id.value)?.name;
+  show($("#summary"), h("b", {}, field.title.value), h("span", {}, [camp, field.neighborhood.value, field.landmark.value].filter(Boolean).join("، ")));
+  if (focus) { parts[part].querySelector("legend").focus({preventScroll: true}); form.scrollIntoView(); }
+}
+/* The first part before "end" with a missing answer, opened with the cursor on that answer. */
+function missing(end) {
+  for (let i = 0; i < end; i++) {
+    const bad = parts[i].querySelector(":invalid");
+    parts[i].classList.toggle("tried", Boolean(bad));
+    if (!bad) continue;
+    if (i !== part) openPart(i, false);
+    bad.focus();
+    message("أكمل الحقل: " + (FIELD[bad.name] || "المطلوب"), true);
+    return true;
   }
-  if(available){
-    const button=element("button","استلام البلاغ","primary");
-    button.onclick=()=>run(async()=>{
-      await api("/org/incidents/"+row.incident_id+"/claim",undefined,"POST",true);
-      await refresh();
-      message("تم استلام البلاغ.");
-    });
-    card.append(button);
-  }
-  return card;
+  return false;
+}
+$("#next").onclick = () => missing(part + 1) || openPart(part + 1);
+$("#back").onclick = () => openPart(part - 1);
+[...$("#progress").children].forEach((node, i) => { node.firstElementChild.onclick = () => i <= part || !missing(i) ? openPart(i) : null; });
+
+field.governorate.onchange = () => { fillCamps(); fillPlaces(); };
+field.camp_id.onchange = () => {
+  field.governorate.value ||= options.camps.find(c => c.id === +field.camp_id.value)?.governorate || "";
+  fillPlaces();
+};
+field.neighborhood.onchange = fillPlaces;
+const localTime = date => new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+
+$("#fill-demo").onclick = () => {
+  const number = String(Math.floor(Math.random() * 899999) + 100000);
+  field.full_name.value = "مواطن تجريبي " + number;
+  field.citizen_id.value = "DEMO-ID-" + number;
+  field.phone.value = "0500" + number;
+};
+
+/* Suggest a category once the citizen finishes writing. The server decides again when saving. */
+field.description.onblur = async () => {
+  suggest("");
+  if (field.category.value || field.description.value.trim().length < 10 || !navigator.onLine) return;
+  const result = await api("/public/suggest-category", {method: "POST",
+    body: {title: field.title.value, description: field.description.value}}).catch(() => null);
+  if (result && !field.category.value) suggest(result.category);
+};
+function suggest(code) { show($("#suggestion"), code && [icon(code), h("span", {}, "الفئة المقترحة: " + categoryName(code))]); $("#suggestion").hidden = !code; }
+form.addEventListener("change", event => { if (event.target.name === "category") suggest(""); });
+
+/* Draft: only what happened and where. Name, ID and phone are never written to the device. */
+const DRAFT = ["title", "description", "category", "occurred_at", "governorate", "camp_id", "neighborhood", "landmark", "location"];
+const storage = {
+  get() { try { return JSON.parse(localStorage.getItem("draft")); } catch { return null; } },
+  set(value) { try { value ? localStorage.setItem("draft", JSON.stringify(value)) : localStorage.removeItem("draft"); } catch { /* private mode */ } },
+};
+function saveDraft() {
+  if (field.title.value || field.description.value) storage.set(Object.fromEntries(DRAFT.map(name => [name, field[name].value])));
+}
+function loadDraft() {
+  const draft = storage.get();
+  if (!draft) return;
+  field.governorate.value = draft.governorate || ""; fillCamps();
+  for (const name of DRAFT) if (draft[name]) field[name].value = draft[name];
+  $("#more-categories").open = Boolean(draft.category) && !COMMON.includes(draft.category);
+  fillPlaces();
+  draftNote("استعدنا مسودة محفوظة على هذا الجهاز. أدخل الاسم والمعرّف والجوال من جديد ثم أرسل.");
+}
+function draftNote(text) { $("#draft-text").textContent = text; $("#draft-note").hidden = !text; }
+form.addEventListener("input", saveDraft);
+$("#draft-clear").onclick = () => { storage.set(null); form.reset(); newForm(); };
+function newForm() { field.occurred_at.value = localTime(new Date()); field.occurred_at.max = localTime(new Date(Date.now() + 6e5)); fillCamps(); fillPlaces(); draftNote(""); suggest(""); parts.forEach(node => node.classList.remove("tried")); openPart(0, false); }
+
+let lastBody = "", lastKey = "";
+form.onsubmit = event => {
+  event.preventDefault();
+  if (part < 2) return $("#next").click();
+  if (missing(3)) return;
+  if (!navigator.onLine) return keepOffline();
+  const data = Object.fromEntries(new FormData(form));
+  delete data.governorate;
+  data.camp_id = +data.camp_id;
+  data.occurred_at = new Date(data.occurred_at).toISOString();
+  /* The same content keeps the same key, so pressing "send" again after a lost answer never creates two reports. */
+  const body = JSON.stringify(data);
+  if (body !== lastBody) { lastBody = body; lastKey = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join(""); }
+  run($("#send"), async () => {
+    $("#send").textContent = "جارٍ الإرسال…";
+    try { receipt(await api("/reports", {method: "POST", body: data, headers: {"Idempotency-Key": lastKey}})); }
+    catch (error) { if (error.offline && !navigator.onLine) keepOffline(); else throw error; }
+    finally { $("#send").textContent = "إرسال البلاغ"; }
+  });
+};
+function keepOffline() {
+  saveDraft();
+  for (const name of ["full_name", "citizen_id", "phone"]) field[name].value = "";
+  draftNote("لم يُرسل البلاغ بعد. حفظنا تفاصيل الحادثة على هذا الجهاز دون بياناتك الشخصية. عند عودة الاتصال أدخل الاسم والمعرّف والجوال ثم اضغط إرسال.");
+  $("#draft-note").scrollIntoView();
+}
+function receipt(saved) {
+  storage.set(null); form.reset(); newForm(); form.hidden = true; $("#hero").hidden = true;
+  sessionStorage.setItem("reference", saved.tracking_ref);
+  const copy = h("button", {type: "button", onclick: () => navigator.clipboard.writeText(saved.tracking_ref).then(() => message("نُسخ رقم التتبع."),
+    () => message("انسخ الرقم يدويًا.", true))}, "نسخ الرقم");
+  show($("#receipt"),
+    h("h2", {class: "with-icon"}, icon("check"), "وصل بلاغك وحُفظ"),
+    h("p", {}, "احتفظ برقم التتبع. من يملكه يستطيع رؤية حالة البلاغ."),
+    h("div", {class: "reference"}, h("bdi", {dir: "ltr"}, saved.tracking_ref), copy),
+    h("div", {class: "big"}, scale(saved.priority_score)),
+    h("p", {}, "درجة الأولوية من 10: ", levelTag(saved.priority_score), saved.immediate_danger && h("span", {class: "tag alarm"}, "خطر فوري")),
+    h("p", {}, (saved.category_was_suggested ? "الفئة التي حددها النظام: " : "الفئة: ") + categoryName(saved.category) + "."),
+    h("p", {}, saved.joined_existing_incident ? "أبلغ آخرون عن المشكلة نفسها، فأضفنا بلاغك إلى الحادثة الموجودة." : "هذا أول بلاغ عن هذه المشكلة، فأنشأنا له حادثة جديدة."),
+    saved.immediate_danger && h("p", {class: "notice"}, "هذه منصة تجريبية ولن يصل إليك أحد من خلالها. في الخطر الحقيقي اتصل بالطوارئ فورًا."),
+    h("div", {class: "actions"}, h("button", {class: "primary", type: "button", onclick: () => { location.hash = "track"; }}, "تتبع البلاغ"),
+      h("button", {type: "button", onclick: () => { $("#receipt").hidden = true; form.hidden = false; $("#hero").hidden = false; }}, "بلاغ آخر")));
+  $("#receipt").hidden = false; $("#receipt").focus(); scrollTo(0, 0);
 }
 
-function renderOrganization(data,clusters=[],notificationData={items:[],unread:0}){
-  const filtered=clusters.filter(row=>(!orgCategoryFilter||row.category===orgCategoryFilter)&&
-    (!orgDateFilter||(row.first_report_at||"").slice(0,10)===orgDateFilter)&&
-    (!orgRiskFilter||row.risk_level===orgRiskFilter));
-  const available=filtered.filter(row=>row.eligible&&!row.claim_id&&!row.claimed_by_other&&row.status!=="Closed");
-  const active=filtered.filter(row=>row.claim_id&&row.claim_status!=="Resolved"&&row.claim_status!=="Released").concat(filtered.filter(row=>row.claimed_by_other));
-  const resolved=filtered.filter(row=>row.claim_id&&row.claim_status==="Resolved");
-  $("org-metrics").replaceChildren(
-    metric("إجمالي الحوادث",clusters.length),
-    metric("حرجة",clusters.filter(row=>row.risk_level==="Critical").length),
-    metric("غير مستلمة",available.length),
-    metric("قيد العمل",active.filter(row=>!row.claimed_by_other).length),
-    metric("بلاغات مرتبطة",clusters.reduce((sum,row)=>sum+row.report_count,0)),
-  );
-  const chartRows=clusters.map(row=>({...row,created_at:row.first_report_at}));
-  const riskOptions={Critical:"حرجة",High:"مرتفعة",Medium:"متوسطة",Low:"منخفضة"};
-  const clear=element("button",orgCategoryFilter||orgDateFilter||orgRiskFilter?"مسح مرشح الرسم":"عرض كل الحوادث");
-  clear.onclick=()=>{orgCategoryFilter="";orgDateFilter="";orgRiskFilter="";renderOrganization(data,clusters,notificationData);};
-  $("org-charts").replaceChildren(Phase5Charts.donut("الحوادث حسب النوع",chartRows,"category",categories,value=>{
-    orgCategoryFilter=orgCategoryFilter===value?"":value;renderOrganization(data,clusters,notificationData);
-  }),Phase5Charts.donut("الحوادث حسب الخطورة",chartRows,"risk_level",riskOptions,value=>{
-    orgRiskFilter=orgRiskFilter===value?"":value;renderOrganization(data,clusters,notificationData);
-  }),Phase5Charts.timeLine("الحوادث عبر الزمن",chartRows,value=>{
-    orgDateFilter=orgDateFilter===value?"":value;renderOrganization(data,clusters,notificationData);
-  }),clear);
-  $("org-available").replaceChildren(...available.map(row=>clusterCard(row,"available")));
-  $("org-active").replaceChildren(...active.map(row=>clusterCard(row,"active")));
-  $("org-resolved").replaceChildren(...resolved.map(row=>clusterCard(row,"resolved")));
-  if(!available.length)$("org-available").append(element("p","لا توجد حوادث متاحة حاليًا."));
-  if(!active.length)$("org-active").append(element("p","لا توجد حوادث نشطة."));
-  if(!resolved.length)$("org-resolved").append(element("p","لا توجد حوادث منجزة."));
-  $("org-notification-count").textContent=String(notificationData.unread||0);
-  $("org-notifications").replaceChildren(...(notificationData.items||[]).slice(0,8).map(item=>{
-    const row=element("article","","notification-row"+(item.read?"":" unread"));
-    row.append(element("strong",item.title),element("p",item.body),element("small",new Date(Metrics.instant(item.created_at)).toLocaleString("ar")));
-    if(!item.read){const read=element("button","تحديد كمقروء");read.onclick=()=>run(async()=>{await api("/notifications/"+item.id+"/read",undefined,"POST",true);await refresh();});row.append(read);}
-    return row;
-  }));
+/* ---- Tracking ---- */
+const STEPS = ["Submitted", "Under Review", "Open", "In Progress", "Resolved", "Closed"];
+function steps(status) {
+  if (status === "Rejected") return h("p", {class: "notice"}, "راجع المنسق هذا البلاغ ولم يعتمده.");
+  const at = STEPS.indexOf(status);
+  return h("ol", {class: "steps"}, STEPS.map((name, i) => h("li", {class: i === at ? "done now" : i < at ? "done" : "", "aria-current": i === at && "step"}, STATUS[name])));
 }
+$("#track-form").onsubmit = event => {
+  event.preventDefault();
+  const reference = event.target.elements.reference.value.trim();
+  run(event.submitter, async () => {
+    show($("#track-result"), h("p", {class: "hint"}, "جارٍ البحث…"));
+    try {
+      const item = await api("/track/" + encodeURIComponent(reference));
+      show($("#track-result"), h("div", {class: "receipt"},
+        h("h2", {class: "with-icon"}, icon(item.category), item.title), h("p", {class: "hint"}, `${categoryName(item.category)}، أُرسل ${when(item.submitted_at)}`),
+        steps(item.status),
+        item.status === "In Progress" && h("p", {}, "تعمل جهة مختصة على هذه المشكلة الآن."),
+        item.resolved_at && h("p", {}, "وقت المعالجة: " + when(item.resolved_at)),
+        h("h3", {}, "سجل الحالة"),
+        h("ul", {class: "log"}, item.timeline.map(row => h("li", {}, STATUS[row.status], h("time", {}, when(row.at)))))));
+    } catch (error) { show($("#track-result")); throw error; }
+  });
+};
+window.addEventListener("page", event => {
+  if (event.detail === "track") $("#track-form").elements.reference.value ||= sessionStorage.getItem("reference") || "";
+});
 
-function clusterCard(row,mode){
-  const card=element("article","","panel org-card");
-  if(row.immediate_danger)card.append(element("b","خطر فوري نشط · مراجعة عاجلة","org-danger"));
-  const level=priorities[row.risk_level]||row.risk_level;
-  card.append(element("strong",row.title),
-    element("p","المخيم: "+row.camp_name+" · المنطقة: "+row.area),
-    element("p","النوع: "+(categories[row.category]||row.category)+" · الخطورة: "+level+" ("+row.risk_score+"/100)"),
-    element("p",row.report_count+" بلاغ مرتبط · "+row.distinct_reporters+" معرّف تواصل مختلفًا (تقديري)"),
-    element("p","من "+new Date(Metrics.instant(row.first_report_at)).toLocaleString("ar")+" إلى "+new Date(Metrics.instant(row.last_report_at)).toLocaleString("ar")));
-  const bar=element("div","","risk-bar"), fill=element("span");fill.style.width=Math.max(0,Math.min(100,row.risk_score))+"%";bar.append(fill);card.append(bar);
-  const factorList=element("div","","risk-factors");
-  for(const factor of row.risk_explanation?.factors||[]){
-    const line=element("div","","risk-factor");
-    line.append(element("span",riskFactorLabels[factor.key]||factor.key),element("small",String(factor.value)+" · وزن "+factor.weight+"% · مساهمة "+factor.contribution));
-    const factorBar=element("div","","risk-bar"),factorFill=element("span");
-    factorFill.style.width=Math.max(0,Math.min(100,Number(factor.points)||0))+"%";factorBar.append(factorFill);line.append(factorBar);factorList.append(line);
-  }
-  if(factorList.children.length)card.append(element("p","الدرجة المقترحة للدعم فقط؛ تُعتمد الاستجابة بعد مراجعة المؤسسة."),factorList);
-  if(row.claimed_by_other)card.append(element("p","مستلمة من مؤسسة مخوّلة أخرى."));
-  const timeline=element("button","عرض الخط الزمني");timeline.onclick=()=>run(async()=>{
-    const events=await api("/org/clusters/"+row.id+"/timeline",undefined,"GET",true);
-    let list=card.querySelector(".org-timeline");
-    if(list){list.remove();timeline.textContent="عرض الخط الزمني";return;}
-    list=element("ol","","org-timeline");
-    for(const event of events){const li=element("li",event.label+" · "+new Date(Metrics.instant(event.at)).toLocaleString("ar"));list.append(li);}
-    card.append(list);timeline.textContent="إخفاء الخط الزمني";
-  });card.append(timeline);
-  if(mode==="available"){
-    const claim=element("button","استلام الحادثة","primary");
-    claim.onclick=()=>run(async()=>{await api("/org/clusters/"+row.id+"/claim",undefined,"POST",true);await refresh();message("تم استلام الحادثة.");});
-    card.append(claim);
-  } else if(row.claim_id&&mode==="active"){
-    if(row.claim_status==="Active"){
-      const start=element("button","بدء المعالجة","primary");start.onclick=()=>run(async()=>{await api("/org/claims/"+row.claim_id+"/start",undefined,"POST",true);await refresh();});card.append(start);
-      const done=element("button","تأكيد المعالجة");done.onclick=()=>run(async()=>{await api("/org/claims/"+row.claim_id+"/resolve",undefined,"POST",true);await refresh();});card.append(done);
-    }
-    const contact=element("button","بيانات التواصل المصرح بها");contact.onclick=()=>run(async()=>{
-      const data=await api("/org/incidents/"+row.incident_id+"/contact",undefined,"GET",true);
-      const detail=card.querySelector(".contact-detail");
-      if(detail){detail.remove();return;}
-      card.append(element("p",[(data.name||""), (data.phone||""), (data.demo_id||""), (data.residence_area||"")].filter(Boolean).join(" · ")||"لم يقدّم المبلّغ بيانات تواصل.","contact-detail"));
-    });card.append(contact);
-  }
-  return card;
+/* ---- Start ---- */
+function connection() {
+  $("#offline").hidden = navigator.onLine;
+  if (navigator.onLine && !options.camps.length) loadOptions();
 }
-
-$("org-read-all").onclick=()=>run(async()=>{await api("/notifications/read-all",undefined,"POST",true);await refresh();});
-function card(i){
-  const row=element("details"), head=element("summary"), body=element("div","","stack");
-  head.append(icon(i.category),element("strong",i.title));
-  const active=Metrics.active(i), rank=Metrics.priority(i);
-  if(i.immediate_danger&&active){
-    const warning=element("span","خطر فوري","chip urgent");
-    warning.prepend(icon("alert"));head.append(warning);
-    row.classList.add("urgentRow");
+async function loadOptions() {
+  try {
+    options = await api("/public/options");
+    try { localStorage.setItem("options", JSON.stringify(options)); } catch { /* optional */ }
+  } catch (error) {
+    try { options = JSON.parse(localStorage.getItem("options")) || options; } catch { /* nothing saved */ }
+    if (!options.camps.length) message("تعذر تحميل قائمة المخيمات. " + error.message, true);
   }
-  head.append(element("span",priorities[rank],"chip "+(active?rank:"past")),element("span",statuses[i.status],"chip state"));
-  body.append(element("b",categories[i.category]),element("p",i.description),priorityCard(i));
-  const linkedCluster=incidentClusters.find(cluster=>cluster.members.includes(i.id));
-  if(linkedCluster){
-    const risk=element("section","","cluster-risk");
-    risk.append(element("h3","حادثة مجمّعة · "+linkedCluster.report_count+" بلاغ"),
-      element("p","الخطورة المقترحة: "+priorities[linkedCluster.risk_level]+" · "+linkedCluster.risk_score+"/100. القرار النهائي يبقى للمنسق."));
-    const factors=element("div","","risk-factors");
-    for(const factor of linkedCluster.risk_explanation?.factors||[]){
-      const line=element("div","","risk-factor");line.append(element("span",riskFactorLabels[factor.key]||factor.key),element("small","وزن "+factor.weight+"% · مساهمة "+factor.contribution));
-      const progress=element("div","","risk-bar"),progressFill=element("span");progressFill.style.width=Math.max(0,Math.min(100,Number(factor.points)||0))+"%";progress.append(progressFill);line.append(progress);factors.append(line);
-    }
-    if(factors.children.length)risk.append(factors);
-    if(linkedCluster.immediate_danger)risk.append(element("b","خطر فوري نشط · تُعرض للمراجعة العاجلة مهما كانت الدرجة المعتمدة.","org-danger"));
-    if(linkedCluster.members.length>1){
-      const split=element("button","فصل هذا البلاغ عن الحادثة");split.onclick=()=>run(async()=>{
-        const reason=prompt("سبب فصل البلاغ (3 أحرف على الأقل):");if(!reason||reason.trim().length<3)return;
-        await api("/coordinator/clusters/"+linkedCluster.id+"/split/"+i.id,{reason:reason.trim()},"POST",true);await refresh();message("تم فصل البلاغ مع الاحتفاظ بسجله.");
-      });risk.append(split);
-    }
-    body.append(risk);
-  }
-  if(i.created_at)body.append(element("p","وقت الإرسال · "+new Date(Metrics.instant(i.created_at)).toLocaleString("ar")));
-  const duplicateGroup=duplicateGroups.find(group=>group.incident_id===i.id);
-  if(role==="coordinator"&&duplicateGroup){
-    const box=element("section","","duplicate-alert");
-    box.append(element("h3","تنبيه احتمال ارتباط ببلاغ سابق"));
-    for(const candidate of duplicateGroup.candidates){
-      if(candidate.review)continue;
-      const compare=element("article","","duplicate-compare");
-      compare.append(element("strong",candidate.title),
-        element("bdi",candidate.similarity+"% · "+candidate.classification,"similarity"),
-        element("p","الفئة: "+categories[candidate.category]+" · الحالة: "+statuses[candidate.status]+" · التاريخ: "+new Date(Metrics.instant(candidate.created_at)).toLocaleString("ar")+" · الأولوية: "+priorities[candidate.priority]),
-        element("p","الأسباب: "+candidate.reasons.join("؛ ")));
-      const reason=element("textarea");
-      reason.placeholder="سبب قرار المراجعة";
-      reason.maxLength=1000;
-      const actions=element("div","","row");
-      for(const [decision,text,cls] of [["confirmed","تأكيد ارتباط","primary"],["rejected","رفض الاقتراح","reject"]]){
-        const button=element("button",text,cls);
-        button.onclick=()=>run(async()=>{
-          if(reason.value.trim().length<3)throw Error("أدخل سببًا لا يقل عن 3 أحرف لقرار المراجعة.");
-          await api("/incidents/"+i.id+"/duplicate-review",{candidate_id:candidate.id,decision,reason:reason.value.trim()},"POST",true);
-          await refresh();
-          message(decision==="confirmed"?"تم تأكيد الارتباط داخليًا":"تم رفض اقتراح التشابه.");
-        });
-        actions.append(button);
-      }
-      compare.append(reason,actions);
-      box.append(compare);
-    }
-    if(box.children.length>1)body.append(box);
-  }
-  row.append(head,body);
-  const coord=role==="coordinator";
-  if(coord&&!["Submitted","Closed","Rejected"].includes(i.status)){
-    const previous=i.approved_priority||i.suggested_priority;
-    const edit=element("div","","priority-edit");
-    edit.append(element("h3","تعديل الأولوية المعتمدة"));
-    const transition=element("p","السابقة: "+priorities[previous],"priority-transition");
-    const select=element("select");
-    for(const [key,text] of Object.entries(priorities))select.add(new Option(text,key,false,key===previous));
-    select.setAttribute("aria-label","الأولوية الجديدة");
-    const reason=element("textarea");
-    reason.maxLength=1000;
-    reason.setAttribute("aria-label","سبب تعديل الأولوية");
-    reason.placeholder="اكتب سبب تعديل الأولوية";
-    const reasonLabel=element("label","سبب التعديل (مطلوب عند الاختلاف)");
-    reasonLabel.append(reason);
-    const save=element("button","حفظ تعديل الأولوية","primary");
-    const refreshEdit=()=>{
-      const changed=select.value!==previous;
-      transition.textContent="السابقة: "+priorities[previous]+"  ←  الجديدة: "+priorities[select.value];
-      transition.classList.toggle("changed",changed);
-      reason.required=changed;
-      save.disabled=!changed;
-    };
-    select.onchange=refreshEdit;
-    refreshEdit();
-    const selectLabel=element("label","الأولوية الجديدة");
-    selectLabel.append(select);
-    edit.append(transition,selectLabel,reasonLabel,save);
-    save.onclick=()=>run(async()=>{
-      if(select.value===previous)return;
-      if(!reason.value.trim()){reason.focus();throw Error("اكتب سبب تعديل الأولوية قبل الحفظ.");}
-      await api("/incidents/"+i.id,{approved_priority:select.value,notes:reason.value.trim()},"PUT",true);
-      await refresh();
-      message("تم تعديل الأولوية وتوثيق السبب.");
-    });
-    body.append(edit);
-  }
-  const next=(coord?{Submitted:"Verified",Verified:"Assigned",Resolved:"Closed"}:{Assigned:"In Progress","In Progress":"Resolved"})[i.status];
-  if(!next)return row;
-  const select=element("select"), notes=element("textarea"), actions=element("div","","row");
-  if(next==="Verified"||next==="Assigned"){
-    const label=element("label",next==="Verified"?"اعتماد الأولوية":"فريق الاستجابة");
-    if(next==="Verified"){
-      for(const [key,text] of Object.entries(priorities))select.add(new Option(text,key,false,key===i.suggested_priority));
-    }else{
-      select.add(new Option("اختر الفريق",""));
-      for(const [idx,t] of teams.entries())select.add(new Option("فريق الاستجابة "+(idx+1)+" · "+t.username,t.id));
-    }
-    label.append(select);
-    body.append(label);
-  }
-  notes.maxLength=1000;
-  const label=element("label","ملاحظة مع التحديث (اختيارية)");
-  if(next==="Verified"){
-    select.onchange=()=>{
-      const required=select.value!==i.suggested_priority;
-      label.firstChild.textContent=required?"سبب تعديل الأولوية (مطلوب)":"ملاحظة مع التحديث (اختيارية)";
-      notes.required=required;
-    };
-  }
-  label.append(notes);
-  body.append(label,actions);
-  function action(text,status,cls){
-    const button=element("button",text,cls);
-    button.onclick=()=>run(async()=>{
-      const data={status};
-      if(notes.value.trim())data.notes=notes.value.trim();
-      if(status==="Verified"){
-        data.approved_priority=select.value;
-        if(select.value!==i.suggested_priority&&!data.notes){
-          notes.focus();
-          throw Error("اكتب سبب تغيير الأولوية قبل الاعتماد.");
-        }
-      }
-      if(status==="Assigned"){
-        if(!select.value)throw Error("اختر فريق الاستجابة أولًا.");
-        data.assigned_to=Number(select.value);
-      }
-      if(["Rejected","Closed"].includes(status)&&!confirm("تأكيد "+text+"؟ لا يمكن تعديل البلاغ بعد ذلك."))return;
-      await api("/incidents/"+i.id,data,"PUT",true);
-      try{await refresh();message("تم تحديث البلاغ.");}
-      catch(e){if(!role)throw e;clearBoard();items=[];throw Error("حُفظ التغيير. حدّث القائمة لاستعادة البيانات.");}
-    });
-    actions.append(button);
-  }
-  action(({Verified:"تحقق واعتماد",Assigned:"تكليف الفريق","In Progress":"بدء العمل",Resolved:"تأكيد المعالجة",Closed:"إغلاق البلاغ"})[next],next,"primary");
-  if(["Verified","Assigned"].includes(next))action("رفض البلاغ","Rejected","reject");
-  return row;
+  show($("#governorate"), option("", "اختر المحافظة"), [...new Set(options.camps.map(c => c.governorate))].map(g => option(g, g)));
+  fillCategories();
+  newForm(); loadDraft();
 }
-
-
+window.addEventListener("online", connection);
+window.addEventListener("offline", connection);
+window.addEventListener("DOMContentLoaded", async () => { $("#offline").hidden = navigator.onLine; await optionsReady; openPage(); });
+const optionsReady = loadOptions();
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+if ("indexedDB" in window) indexedDB.deleteDatabase("crisissync-offline");     // storage of the previous version

@@ -1,51 +1,34 @@
+# Local use only. The default secrets below are public; production refuses to start with them.
+x-app: &app
+  build: .
+  environment: &env
+    APP_ENV: development
+    DATABASE_URL: postgresql://crisissync:crisissync@db:5432/crisissync
+    SESSION_SECRET: ${SESSION_SECRET:-dev-only-session-secret-0000000000000000}
+    REPORTER_HASH_KEY: ${REPORTER_HASH_KEY:-dev-only-reporter-key-00000000000000000}
+    PII_ENCRYPTION_KEY: ${PII_ENCRYPTION_KEY:-ZGV2LW9ubHkta2V5LW5vdC1mb3ItcHJvZHVjdGlvbiE=}
+    DEMO_PASSWORD: ${DEMO_PASSWORD:-}
+
 services:
-  postgres:
+  db:
     image: postgres:16-alpine
-    environment:
-      POSTGRES_DB: crisissync
-      POSTGRES_USER: crisissync
-      POSTGRES_PASSWORD: crisissync
-    ports:
-      - "5433:5432"
-    volumes:
-      - crisissync_pgdata:/var/lib/postgresql/data
+    environment: {POSTGRES_DB: crisissync, POSTGRES_USER: crisissync, POSTGRES_PASSWORD: crisissync}
+    ports: ["127.0.0.1:5433:5432"]
+    volumes: [data:/var/lib/postgresql/data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U crisissync -d crisissync"]
-      interval: 5s
-      timeout: 3s
+      test: pg_isready -U crisissync
+      interval: 3s
       retries: 20
 
-  app:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    environment:
-      APP_ENV: development
-      PORT: 8000
-      DATABASE_URL: postgresql+psycopg://crisissync:crisissync@postgres:5432/crisissync
-      LOCAL_BACKUPS: "0"
-      SESSION_SECRET: ""
-      CORS_ALLOWED_ORIGINS: ""
-    ports:
-      - "8000:8000"
-    depends_on:
-      postgres:
-        condition: service_healthy
+  migrate:          # creates or upgrades the tables, then stops
+    <<: *app
+    command: alembic upgrade head
+    depends_on: {db: {condition: service_healthy}}
 
-  migrate:
-    profiles: ["migration"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-    environment:
-      APP_ENV: development
-      DATABASE_URL: postgresql+psycopg://crisissync:crisissync@postgres:5432/crisissync
-      ALEMBIC_DATABASE_URL: postgresql+psycopg://crisissync:crisissync@postgres:5432/crisissync
-      LOCAL_BACKUPS: "0"
-    depends_on:
-      postgres:
-        condition: service_healthy
-    command: ["python", "-m", "alembic", "-c", "alembic.ini", "upgrade", "head"]
+  app:
+    <<: *app
+    ports: ["8000:8000"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
 
 volumes:
-  crisissync_pgdata:
+  data:

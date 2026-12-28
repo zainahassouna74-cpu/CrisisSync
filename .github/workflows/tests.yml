@@ -1,0 +1,25 @@
+name: tests
+on: [push, pull_request]
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: crisissync, POSTGRES_PASSWORD: crisissync, POSTGRES_DB: crisissync}
+        ports: ["5433:5432"]
+        options: --health-cmd "pg_isready -U crisissync" --health-interval 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12", cache: pip}
+      - run: pip install -r requirements-dev.txt playwright && playwright install --with-deps chromium
+      - run: python -m pytest
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach app
+      - run: curl --fail --retry 15 --retry-all-errors --retry-delay 2 http://localhost:8000/api/ready
+      - run: docker compose run --rm -e DEMO_PASSWORD='Ci-Demo-Password-1!' app python -m backend.manage seed-demo
